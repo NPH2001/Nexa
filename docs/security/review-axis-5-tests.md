@@ -4,17 +4,17 @@
 - Phạm vi: test có bắt được lỗi ở những chỗ quan trọng nhất không — không phải tỉ lệ coverage.
 - Cách làm: coverage (v8) để tìm vùng chưa có test chạy qua, rồi viết test thuộc tính (property
   test) cho bất biến an toàn quan trọng nhất của vùng đó.
-- Trạng thái: **chưa sửa gì.** T1 có 12 test `it.fails` khoá lại (`tests/preview-completeness.test.ts`).
+- Trạng thái: **T1 đã sửa** (2026-11-29, có test hợp đồng). T2 còn mở.
 
 ## Tóm tắt
 
 | #   | Mức | Phát hiện                                                                             |
 | --- | --- | ------------------------------------------------------------------------------------- |
-| T1  | 🔴  | 12/40 tool ghi Atlassian gửi đi trường mà hộp thoại xác nhận **không hiện**           |
+| T1  | ✅  | 12/40 tool ghi Atlassian gửi đi trường mà hộp thoại xác nhận **không hiện**           |
 | T2  | 🟡  | Lớp chặn mạng thứ hai của renderer (`onBeforeRequest`) không có test nào đỏ nếu bị gỡ |
 | T3  | ⚪  | Coverage tổng 81% dòng / 68% nhánh; vùng 0% là composition root — chấp nhận được      |
 
-## T1 🔴 Preview không hiện đủ dữ liệu sắp gửi
+## T1 ✅ Preview không hiện đủ dữ liệu sắp gửi
 
 ### Bất biến
 
@@ -85,6 +85,23 @@ registry. Redmine, XWiki, Graph, SDP — viết sau — đều có test kiểu "
 3. Với 11 tool còn lại: lưới ở bước 2 là đủ để hết ẩn. `parent_id`/`destination_parent_id`/
    `raise_on_behalf_of` nên được hiện có nhãn rõ (và tên trang cha nếu đọc được) ngay trong preview
    viết tay, vì đó là thứ người dùng cần để quyết định.
+
+### Đã sửa (bước 1 và 2)
+
+- **Upload:** `confluence_upload_attachment` chỉ nhận `content_base64` + `filename` (đều bắt buộc).
+  `file_path` model gửi bị Zod gạt khỏi payload — payload gửi đi là `parsed.data`. Preview hiện tên
+  file, kích thước, 300 byte đầu dạng UTF-8 và bản base64 đầy đủ mở rộng được.
+  `confluence_upload_attachments` không còn được đăng ký. Schema upstream còn xác nhận thêm:
+  `filename` **bị bỏ qua** khi có `file_path` — preview cũ hiện một cái tên mà file thật không mang.
+- **Lưới chung:** `withUnshownFields` (`packages/agent-runtime/src/preview-completeness.ts`) chạy
+  ngay sau `buildPreview` ở runtime: mọi trường cấp đầu của payload có giá trị chuỗi không xuất
+  hiện trong preview được thêm vào cuối với nhãn `Khác · <tên trường>`; dài thì cắt và mở rộng
+  được. Không đụng payload hay `payloadHash`. Giới hạn đã biết: chỉ dò chuỗi — một boolean như
+  `minor_edit` (không gửi thông báo) vẫn có thể không hiện.
+- **Test:** `tests/preview-completeness.test.ts` giờ kiểm thứ người dùng thấy (preview qua lưới) —
+  53/53 tool đạt. Test runtime khẳng định lưới được gắn vào hộp thoại và bản ghi tool call. Test
+  đột biến: gỡ lời gọi lưới ⇒ test runtime đỏ; lưới thành no-op ⇒ 14 test đỏ.
+- **Còn mở (bước 3):** nhãn rõ cho `parent_id`/`raise_on_behalf_of` trong preview viết tay.
 
 ## T2 🟡 Lớp chặn mạng thứ hai không được kiểm
 

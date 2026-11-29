@@ -582,3 +582,57 @@ describe('preview xoá vĩnh viễn (A1)', () => {
     expect(preview.impactWarning).toContain('KHÔNG đọc được tên file')
   })
 })
+
+/**
+ * Phản biện trục 5, T1: MCP server chạy cục bộ dưới tài khoản người dùng, nên `file_path` của upstream
+ * đọc được mọi file trên máy. Nexa chỉ cho upload nội dung; đường dẫn model đưa ra bị gạt khỏi
+ * payload trước khi tới server (Zod bỏ khoá lạ).
+ */
+describe('upload attachment không nhận đường dẫn (T1)', () => {
+  const registry = buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL })
+  const upload = registry.find((d) => d.name === 'confluence_upload_attachment')!
+
+  it('file_path do model gửi không còn trong payload', () => {
+    const payload = upload.inputSchema.parse({
+      content_id: '123',
+      content_base64: Buffer.from('biên bản').toString('base64'),
+      filename: 'bien-ban.txt',
+      file_path: 'C:\\Users\\a\\.ssh\\id_rsa',
+    })
+
+    expect(payload).not.toHaveProperty('file_path')
+  })
+
+  it('thiếu nội dung thì bị từ chối — không có đường thay thế bằng đường dẫn', () => {
+    expect(
+      upload.inputSchema.safeParse({ content_id: '123', file_path: '/etc/passwd' }).success,
+    ).toBe(false)
+  })
+
+  it('tool upload theo danh sách đường dẫn không được đăng ký', () => {
+    expect(registry.some((d) => d.name === 'confluence_upload_attachments')).toBe(false)
+  })
+
+  it('preview hiện tên, kích thước và đoạn đầu của nội dung thật', async () => {
+    const preview = await upload.buildPreview!(
+      {
+        content_id: '123',
+        content_base64: Buffer.from('Biên bản họp quý').toString('base64'),
+        filename: 'bien-ban.txt',
+      } as never,
+      {
+        actingAccount: 'nguyen.van.a',
+        targetSystemUrl: CONFLUENCE_URL,
+        readTool: () => Promise.reject(new Error('x')),
+      } as never,
+    )
+
+    expect(preview.payloadFields).toEqual(
+      expect.arrayContaining([
+        { label: 'Tên file', value: 'bien-ban.txt' },
+        { label: 'Kích thước', value: `${String(Buffer.byteLength('Biên bản họp quý'))} byte` },
+        expect.objectContaining({ label: 'Đoạn đầu nội dung', value: 'Biên bản họp quý' }),
+      ]),
+    )
+  })
+})

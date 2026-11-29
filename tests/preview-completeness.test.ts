@@ -4,6 +4,7 @@ import { buildToolRegistry } from '@nexa/atlassian-mcp-manager'
 import { buildRedmineTools, buildXwikiTools } from '@nexa/work-mcp-servers'
 import { buildGraphTools } from '@nexa/microsoft-graph'
 import { buildSdpTools } from '@nexa/servicedesk-plus'
+import { withUnshownFields } from '@nexa/agent-runtime'
 
 /**
  * Phản biện trục 5, T1: preview phải hiện MỌI giá trị sắp được gửi (`ToolPreview.payloadFields`,
@@ -14,24 +15,9 @@ import { buildSdpTools } from '@nexa/servicedesk-plus'
  * đòi mọi canary xuất hiện trong preview. Tool có `prepareWrite` (Nexa tự điền từ dữ liệu đọc được)
  * được kiểm trên payload đã chuẩn bị — đúng thứ sẽ gửi.
  *
- * `KNOWN_INCOMPLETE`: lỗi đã biết, chạy bằng `it.fails`. Sửa xong một tool thì test của nó đỏ —
- * gỡ tool đó khỏi danh sách.
+ * Thứ được kiểm là thứ người dùng thấy: preview viết tay của tool qua lưới `withUnshownFields` của
+ * runtime. Trước khi có lưới, 12 tool Atlassian không đạt.
  */
-const KNOWN_INCOMPLETE = new Set([
-  'jira_create_customer_request',
-  'jira_edit_comment',
-  'jira_add_worklog',
-  'jira_update_proforma_form_answers',
-  'jira_create_issue_link',
-  'jira_transition_issue',
-  'confluence_create_page',
-  'confluence_create_page_from_template',
-  'confluence_copy_page',
-  'confluence_upload_attachment',
-  'confluence_upload_attachments',
-  'confluence_update_page',
-])
-
 const WRITE_TOOLS = [
   ...buildToolRegistry({
     jiraBaseUrl: 'https://jira.example',
@@ -60,14 +46,6 @@ const ctx = {
   // XWiki ghim phiên bản từ dòng "Version:" của bản đọc dạng text.
   readTool: (name: string) =>
     Promise.resolve(name.startsWith('xwiki') ? 'Version: 1.1\n' : READ_RECORD),
-}
-
-/**
- * Trường không cần hiện vì preview đã hiện thứ Nexa ĐỌC được từ nó (cùng nguyên tắc với A1):
- * `chat_id` được `prepareWrite` tra ra tên chat và danh sách thành viên thật.
- */
-const RESOLVED_BY_READ: Readonly<Record<string, readonly string[]>> = {
-  teams_send_chat_message: ['chat_id'],
 }
 
 interface ZodDefLike {
@@ -148,28 +126,27 @@ function sampleInput(schema: z.ZodTypeAny): { input: unknown; canaries: Canary[]
 describe('preview hiện mọi giá trị sắp gửi (trục 5, T1)', () => {
   it('có đủ tool ghi để kiểm — registry không rỗng', () => {
     expect(WRITE_TOOLS.length).toBeGreaterThan(40)
-    for (const name of KNOWN_INCOMPLETE) {
-      expect(WRITE_TOOLS.some((d) => d.name === name)).toBe(true)
-    }
   })
 
   for (const tool of WRITE_TOOLS) {
-    const run = KNOWN_INCOMPLETE.has(tool.name) ? it.fails : it
-    run(tool.name, async () => {
+    it(tool.name, async () => {
       const { input, canaries } = sampleInput(tool.inputSchema as z.ZodTypeAny)
       const parsed = (tool.inputSchema as z.ZodTypeAny).parse(input) as Record<string, unknown>
-      const payload =
-        tool.prepareWrite === undefined ? parsed : await tool.prepareWrite(parsed, ctx as never)
-      const preview = await tool.buildPreview!(payload as never, ctx as never)
+      const payload: Record<string, unknown> =
+        tool.prepareWrite === undefined
+          ? parsed
+          : ((await tool.prepareWrite(parsed, ctx as never)) as Record<string, unknown>)
+      const preview = withUnshownFields(
+        await tool.buildPreview!(payload as never, ctx as never),
+        payload,
+      )
       const shown = JSON.stringify(preview)
 
       // Canary bị `prepareWrite` thay bằng dữ liệu đọc được thì không còn trong payload — bỏ qua.
       const sent = JSON.stringify(payload)
-      const exempt = RESOLVED_BY_READ[tool.name] ?? []
       const hidden = canaries
         .filter((c) => sent.includes(c.value) && !shown.includes(c.value))
         .map((c) => c.field)
-        .filter((field) => !exempt.includes(field))
       expect(hidden).toEqual([])
     })
   }

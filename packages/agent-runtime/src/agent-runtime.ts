@@ -45,6 +45,7 @@ import { ConfirmationGuard, type ApprovalDecision } from './confirmation-guard.j
 import { OperationTracker, isUncertainOutcome } from './operation-tracker.js'
 import { assertModelMayReceiveDocuments, assertModelSupportsImages } from './document-policy.js'
 import { clampPreset, selectPresetForHistory } from './tool-preset-selector.js'
+import { withUnshownFields } from './preview-completeness.js'
 
 /**
  * Tool đã phân giải, nhìn từ đường thực thi.
@@ -806,10 +807,11 @@ export class AgentRuntime {
     const definition = target
     const payload = target.payload
 
-    // Bước 2: dựng bản xem trước.
+    // Bước 2: dựng bản xem trước. Lưới `withUnshownFields` bảo đảm mọi trường sắp gửi đều hiện,
+    // kể cả khi preview viết tay của tool bỏ sót (phản biện trục 5, T1).
     let preview: ToolPreview
     try {
-      preview = await target.buildPreview()
+      preview = withUnshownFields(await target.buildPreview(), payload)
     } catch (error) {
       const nexa = NexaError.wrap(error)
       return {

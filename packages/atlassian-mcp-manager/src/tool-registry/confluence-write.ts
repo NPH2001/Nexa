@@ -275,77 +275,41 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
       mcpToolName: 'confluence_upload_attachment',
       targetSystem: 'confluence',
       riskLevel: 'WRITE_LOW',
-      description: 'Upload một file đính kèm vào trang hoặc blog post.',
+      description: 'Upload một file đính kèm (nội dung base64) vào trang hoặc blog post.',
+      /**
+       * Chỉ nhận nội dung, KHÔNG nhận đường dẫn (phản biện trục 5, T1). MCP server chạy cục bộ dưới
+       * tài khoản người dùng (ADR 0004) nên `file_path` của upstream đọc được mọi file trên máy, và
+       * model không có cách chính đáng để biết một đường dẫn: đường dẫn đính kèm không rời main
+       * (T5). Vì cùng lý do, `confluence_upload_attachments` (chỉ nhận đường dẫn) không được đăng ký.
+       */
       inputSchema: z.object({
         content_id: z.string().min(1).max(64),
-        file_path: z.string().max(1_000).optional(),
-        content_base64: z.string().max(20_000_000).optional(),
-        filename: z.string().max(255).optional(),
+        content_base64: z.string().min(1).max(20_000_000),
+        filename: z.string().min(1).max(255),
         comment: z.string().max(2_000).optional(),
         minor_edit: z.boolean().default(false),
       }),
       jsonSchema: toJsonSchema(
         {
           content_id: { type: 'string' },
-          file_path: {
-            type: 'string',
-            description: 'Đường dẫn file trên máy chạy MCP server (tuỳ chọn)',
-          },
-          content_base64: {
-            type: 'string',
-            description: 'Nội dung file mã hoá base64, dùng khi không có file_path (tuỳ chọn)',
-          },
-          filename: { type: 'string', description: 'Tên file — bắt buộc khi dùng content_base64' },
+          content_base64: { type: 'string', description: 'Nội dung file mã hoá base64' },
+          filename: { type: 'string', description: 'Tên file, gồm phần mở rộng' },
           comment: { type: 'string', description: 'Ghi chú cho attachment/phiên bản (tuỳ chọn)' },
           minor_edit: { type: 'boolean', description: 'Không gửi thông báo tới người theo dõi' },
         },
-        ['content_id'],
+        ['content_id', 'content_base64', 'filename'],
       ),
       requiredFeature: 'confluenceWrite',
       buildPreview: (input, ctx) =>
-        previewUploadAttachment({
-          toolName: 'confluence_upload_attachment',
-          ctx,
-          contentId: (input as { content_id: string }).content_id,
-          label:
-            (input as { filename?: string; file_path?: string }).filename ??
-            (input as { filename?: string; file_path?: string }).file_path ??
-            '(không rõ tên file)',
-        }),
-      summarizeResult: (raw) => summarizeGeneric(raw),
-    },
-    {
-      name: 'confluence_upload_attachments',
-      mcpToolName: 'confluence_upload_attachments',
-      targetSystem: 'confluence',
-      riskLevel: 'WRITE_LOW',
-      description: 'Upload nhiều file đính kèm vào một trang trong một lần gọi.',
-      inputSchema: z.object({
-        content_id: z.string().min(1).max(64),
-        file_paths: z.string().min(1).max(4_000),
-        comment: z.string().max(2_000).optional(),
-        minor_edit: z.boolean().default(false),
-      }),
-      jsonSchema: toJsonSchema(
-        {
-          content_id: { type: 'string' },
-          file_paths: {
-            type: 'string',
-            description: 'Danh sách đường dẫn file, phân tách bằng dấu phẩy',
+        previewUploadAttachment(
+          input as {
+            content_id: string
+            content_base64: string
+            filename: string
+            comment?: string
           },
-          comment: { type: 'string', description: 'Ghi chú áp dụng cho mọi file (tuỳ chọn)' },
-          minor_edit: { type: 'boolean', description: 'Không gửi thông báo tới người theo dõi' },
-        },
-        ['content_id', 'file_paths'],
-      ),
-      requiredFeature: 'confluenceWrite',
-      buildPreview: (input, ctx) =>
-        previewUploadAttachment({
-          toolName: 'confluence_upload_attachments',
           ctx,
-          contentId: (input as { content_id: string }).content_id,
-          label: (input as { file_paths: string }).file_paths,
-        }),
+        ),
       summarizeResult: (raw) => summarizeGeneric(raw),
     },
 
@@ -593,23 +557,33 @@ function previewCreatePage(opts: {
   })
 }
 
-function previewUploadAttachment(opts: {
-  toolName: string
-  ctx: PreviewContext
-  contentId: string
-  label: string
-}): Promise<ToolPreview> {
+function previewUploadAttachment(
+  input: { content_id: string; content_base64: string; filename: string; comment?: string },
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
+  const bytes = Buffer.from(input.content_base64, 'base64')
   return Promise.resolve({
-    toolName: opts.toolName,
+    toolName: 'confluence_upload_attachment',
     targetSystem: 'confluence',
-    targetSystemUrl: opts.ctx.targetSystemUrl,
-    action: `Upload "${opts.label}" vào nội dung ${opts.contentId}`,
-    actingAccount: opts.ctx.actingAccount,
+    targetSystemUrl: ctx.targetSystemUrl,
+    action: `Upload "${input.filename}" vào nội dung ${input.content_id}`,
+    actingAccount: ctx.actingAccount,
     payloadFields: [
-      { label: 'Nội dung đích', value: opts.contentId },
-      { label: 'File', value: opts.label },
+      { label: 'Nội dung đích', value: input.content_id },
+      { label: 'Tên file', value: input.filename },
+      { label: 'Kích thước', value: `${String(bytes.byteLength)} byte` },
+      // Không đoán kiểu file: đoạn đầu dạng UTF-8 để người dùng nhận ra văn bản; file nhị phân thì
+      // ra ký tự rác — chính điều đó cũng là tín hiệu. Bản đầy đủ (base64) mở rộng được.
+      {
+        ...truncateField('Đoạn đầu nội dung', bytes.subarray(0, 300).toString('utf8'), 300),
+        truncated: true,
+        fullValue: input.content_base64,
+      },
+      ...(input.comment === undefined ? [] : [{ label: 'Ghi chú', value: input.comment }]),
     ],
-    changes: [{ field: `Attachment trên ${opts.contentId}`, before: null, after: opts.label }],
+    changes: [
+      { field: `Attachment trên ${input.content_id}`, before: null, after: input.filename },
+    ],
     impactWarning:
       'Nếu đã có file cùng tên, một phiên bản mới sẽ được tạo (không mất phiên bản cũ).',
     reversible: false,

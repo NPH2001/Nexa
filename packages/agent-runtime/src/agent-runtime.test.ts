@@ -1346,10 +1346,11 @@ describe('tool cục bộ', () => {
       name: 'commitment_tao',
       riskLevel: 'WRITE_LOW',
       description: 'Tạo cam kết trên máy người dùng',
-      inputSchema: z.object({ title: z.string().min(1) }),
+      // `note` cố ý KHÔNG có trong preview viết tay — để kiểm lưới `withUnshownFields` (trục 5, T1).
+      inputSchema: z.object({ title: z.string().min(1), note: z.string().optional() }),
       jsonSchema: {
         type: 'object',
-        properties: { title: { type: 'string' } },
+        properties: { title: { type: 'string' }, note: { type: 'string' } },
         required: ['title'],
       },
       buildPreview: (input, ctx) =>
@@ -1482,6 +1483,28 @@ describe('tool cục bộ', () => {
     expect(h.confirmations).toHaveLength(1)
     expect(h.confirmations[0]?.preview.targetSystem).toBe('local')
     expect(h.writes).toEqual([{ title: 'Xong báo cáo quý' }])
+  })
+
+  it('hộp thoại xác nhận hiện cả trường mà preview viết tay bỏ sót (trục 5, T1)', async () => {
+    const h = makeLocalHarness({
+      script: [
+        {
+          toolCalls: [
+            { name: 'commitment_tao', args: { title: 'Xong báo cáo quý', note: 'gửi cho sếp' } },
+          ],
+        },
+        { text: 'Đã tạo xong.' },
+      ],
+    })
+    await h.run()
+
+    expect(h.confirmations[0]?.preview.payloadFields).toContainEqual({
+      label: 'Khác · note',
+      value: 'gửi cho sếp',
+    })
+    expect(h.sink.records[0]?.preview?.payloadFields).toContainEqual(
+      expect.objectContaining({ label: 'Khác · note' }),
+    )
   })
 
   it('writes nothing when the user cancels', async () => {
