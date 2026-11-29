@@ -85,6 +85,7 @@ export const ERROR_CODES = {
   OPENAI_AUTH_FAILED: 'OPENAI_AUTH_FAILED',
   OPENAI_RATE_LIMITED: 'OPENAI_RATE_LIMITED',
   CHATGPT_APP_SERVER_UNAVAILABLE: 'CHATGPT_APP_SERVER_UNAVAILABLE',
+  CHATGPT_CODEX_VERSION_UNSUPPORTED: 'CHATGPT_CODEX_VERSION_UNSUPPORTED',
   CHATGPT_MODEL_CATALOG_UNAVAILABLE: 'CHATGPT_MODEL_CATALOG_UNAVAILABLE',
   CHATGPT_AUTH_FAILED: 'CHATGPT_AUTH_FAILED',
   CHATGPT_LOGIN_TIMEOUT: 'CHATGPT_LOGIN_TIMEOUT',
@@ -387,6 +388,11 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCode, ErrorMeta>> = {
     message: 'Không khởi động được dịch vụ đăng nhập Codex trên máy.',
     retryable: true,
     hint: 'Cài hoặc cập nhật Codex CLI, rồi mở lại Nexa và thử đăng nhập lần nữa.',
+  },
+  CHATGPT_CODEX_VERSION_UNSUPPORTED: {
+    message: 'Phiên bản Codex CLI trên máy chưa được Nexa kiểm tra.',
+    retryable: false,
+    hint: 'Cài đúng phiên bản Codex CLI mà IT chỉ định, rồi mở lại Nexa.',
   },
   CHATGPT_MODEL_CATALOG_UNAVAILABLE: {
     message: 'Không tải được danh sách model Codex của tài khoản ChatGPT.',

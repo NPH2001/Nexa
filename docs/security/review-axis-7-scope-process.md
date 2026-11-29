@@ -112,8 +112,8 @@ chờ Windows). Và một quy tắc trong `CONTRIBUTING.md`: tích hợp một t
 mới thì phải có openspec change.
 
 **Đã làm:** ADR 0014 (`docs/architecture/adr/0014-chatgpt-via-codex-app-server.md`) — bối cảnh,
-bảy quyết định, phương án đã loại, và bảng việc còn mở (token keyring, log trong phiên, `codex` không
-ghim phiên bản, K2). `CONTRIBUTING.md` có quy tắc: tiến trình/dịch vụ ngoài mới cần openspec change,
+tám quyết định, phương án đã loại, và bảng việc còn mở (token keyring, log trong phiên, K2).
+Quyết định 8 — ghim dòng phiên bản Codex — lộ ra khi viết ADR và đã làm cùng lượt. `CONTRIBUTING.md` có quy tắc: tiến trình/dịch vụ ngoài mới cần openspec change,
 và ADR nếu thêm đường dữ liệu ra khỏi máy.
 
 ## P4 🟡 Đơn vị review quá lớn

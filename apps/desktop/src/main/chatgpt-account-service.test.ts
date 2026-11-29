@@ -7,7 +7,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ERROR_CODES, NexaError } from '@nexa/shared-types'
 import { Logger, MemorySink } from '@nexa/observability'
-import { ChatGptAccountService, appServerCommand } from './chatgpt-account-service.js'
+import {
+  ChatGptAccountService,
+  SUPPORTED_CODEX_VERSION_LINE,
+  appServerCommand,
+  codexVersionFromUserAgent,
+  isSupportedCodexVersion,
+} from './chatgpt-account-service.js'
 
 class FakeChild extends EventEmitter {
   readonly stdin = new PassThrough()
@@ -45,9 +51,21 @@ function serve(
     const message = JSON.parse(line) as Record<string, unknown>
     messages.push(message)
     if (typeof message['id'] !== 'number' || typeof message['method'] !== 'string') return
-    reply(child, message['id'], route(message))
+    const result = route(message)
+    // Bản giả mặc định đóng vai một Codex được hỗ trợ; test phiên bản tự trả `userAgent` riêng.
+    reply(
+      child,
+      message['id'],
+      message['method'] === 'initialize' && !hasUserAgent(result)
+        ? { ...(result as object), userAgent: 'nexa_desktop/0.151.0 (test)' }
+        : result,
+    )
   })
   return { messages, close: () => lines.close() }
+}
+
+function hasUserAgent(value: unknown): boolean {
+  return typeof value === 'object' && value !== null && 'userAgent' in value
 }
 
 describe('ChatGptAccountService', () => {
@@ -65,6 +83,7 @@ describe('ChatGptAccountService', () => {
 
     await expect(service.status()).resolves.toEqual({
       appServerAvailable: false,
+      unsupportedCodexVersion: null,
       authenticated: false,
       email: null,
       planType: null,
@@ -77,7 +96,7 @@ describe('ChatGptAccountService', () => {
     const server = serve(child, (message) => {
       switch (message['method']) {
         case 'initialize':
-          return { userAgent: 'codex-test' }
+          return {}
         case 'account/read':
           return {
             account: {
@@ -113,6 +132,7 @@ describe('ChatGptAccountService', () => {
 
     expect(status).toEqual({
       appServerAvailable: true,
+      unsupportedCodexVersion: null,
       authenticated: true,
       email: 'user@example.com',
       planType: 'plus',
@@ -791,6 +811,77 @@ describe('policy tổ chức (K3)', () => {
     await expect(service.status()).resolves.toMatchObject({ authenticated: false })
     await expect(service.logout()).resolves.toMatchObject({ authenticated: false })
     await service.dispose()
+    server.close()
+  })
+})
+
+describe('ghim phiên bản Codex (ADR 0014)', () => {
+  it.each([
+    [
+      'nexa_desktop/0.151.0 (Ubuntu 24.4.0; x86_64) WindowsTerminal (nexa_desktop; 0.1.0)',
+      '0.151.0',
+    ],
+    ['nexa_desktop/0.151.12', '0.151.12'],
+    ['codex-test', null],
+    ['nexa_desktop/0.151', null],
+    ['nexa_desktop/0.151.0-alpha.1 (x)', null],
+    [undefined, null],
+  ])('đọc phiên bản từ userAgent %s → %s', (userAgent, version) => {
+    expect(codexVersionFromUserAgent(userAgent)).toBe(version)
+  })
+
+  it('chỉ nhận đúng dòng phiên bản đã kiểm', () => {
+    expect(SUPPORTED_CODEX_VERSION_LINE).toBe('0.151')
+    expect(isSupportedCodexVersion('0.151.0')).toBe(true)
+    expect(isSupportedCodexVersion('0.151.9')).toBe(true)
+    for (const v of ['0.152.0', '0.150.3', '0.1510.0', '1.151.0', '0.15.1']) {
+      expect(isSupportedCodexVersion(v), v).toBe(false)
+    }
+  })
+
+  function unsupportedServer() {
+    const child = new FakeChild()
+    const kill = vi.spyOn(child, 'kill')
+    const server = serve(child, (message) =>
+      message['method'] === 'initialize' ? { userAgent: 'nexa_desktop/0.152.0 (test)' } : {},
+    )
+    const service = new ChatGptAccountService({
+      logger: logger(),
+      appVersion: '0.1.0-test',
+      codexHome: mkdtempSync(join(tmpdir(), 'nexa-codex-ver-')),
+      policy: { allowDirectOpenAi: true },
+      openExternal: vi.fn(),
+      spawnAppServer: () => child as never,
+    })
+    return { service, server, kill }
+  }
+
+  it('bản chưa kiểm: trạng thái nói đúng lý do và tiến trình bị dừng', async () => {
+    const { service, server, kill } = unsupportedServer()
+
+    await expect(service.status()).resolves.toMatchObject({
+      appServerAvailable: false,
+      unsupportedCodexVersion: '0.152.0',
+    })
+    expect(kill).toHaveBeenCalled()
+    expect(server.messages.map((m) => m['method'])).toEqual(['initialize'])
+    server.close()
+  })
+
+  it('bản chưa kiểm không bao giờ nhận prompt', async () => {
+    const { service, server } = unsupportedServer()
+
+    await expect(
+      service.runTurn({
+        modelId: 'gpt-x',
+        prompt: 'bí mật',
+        history: [],
+        onDelta: () => undefined,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.CHATGPT_CODEX_VERSION_UNSUPPORTED })
+    expect(JSON.stringify(server.messages)).not.toContain('bí mật')
+    expect(server.messages.map((m) => m['method'])).toEqual(['initialize'])
     server.close()
   })
 })

@@ -123,6 +123,7 @@ Hữu ích khi làm hồ sơ phê duyệt phần mềm:
 | Truy cập mạng tới LiteLLM         | ✔        |                                                   |
 | Truy cập mạng tới Jira/Confluence | —        | Chỉ khi dùng tính năng Atlassian                  |
 | **Runtime MCP Atlassian**         | —        | ⚠️ Package chưa được chốt — xem OPEN-QUESTIONS A4 |
+| Codex CLI **0.151.x** trên `PATH` | —        | Chỉ khi dùng chat ChatGPT; bản khác bị từ chối (ADR 0014) |
 
 **A4 là việc còn treo và nó ảnh hưởng trực tiếp tới IT**: nếu MCP server là một package Python
 chạy qua `uvx`, thì máy trạm cần Python/uv. Chốt xong A4 thì phần này phải được cập nhật.

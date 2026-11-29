@@ -899,6 +899,11 @@ export interface ChatGptRateLimitWindow {
  */
 export interface ChatGptAccountStatus {
   readonly appServerAvailable: boolean
+  /**
+   * Codex trên máy chạy được nhưng là phiên bản Nexa chưa kiểm (ADR 0014) — để màn hình nói đúng
+   * lý do thay vì "chưa cài". `null` khi không phải trường hợp đó.
+   */
+  readonly unsupportedCodexVersion: string | null
   readonly authenticated: boolean
   readonly email: string | null
   readonly planType: string | null

@@ -113,8 +113,26 @@ export function appServerCommand(
   }
 }
 
+/**
+ * Dòng phiên bản Codex mà các lớp chặn của ADR 0014 đã được thử thật: tên feature của
+ * `--disable` và danh sách loại item. Bản khác có thể đổi một trong hai, nên Nexa không chạy chat
+ * trên nó. Nâng lên = chạy lại các lượt thử của ADR 0014 với bản mới, rồi sửa hằng số này.
+ */
+export const SUPPORTED_CODEX_VERSION_LINE = '0.151'
+
+/** App-server ghi phiên bản Codex sau tên client trong `userAgent`: `nexa_desktop/0.151.0 (…)`. */
+export function codexVersionFromUserAgent(userAgent: unknown): string | null {
+  if (typeof userAgent !== 'string') return null
+  return /^[^/\s]+\/(\d+\.\d+\.\d+)(?=[\s(]|$)/.exec(userAgent)?.[1] ?? null
+}
+
+export function isSupportedCodexVersion(version: string): boolean {
+  return version.startsWith(`${SUPPORTED_CODEX_VERSION_LINE}.`)
+}
+
 const EMPTY_STATUS: ChatGptAccountStatus = {
   appServerAvailable: false,
+  unsupportedCodexVersion: null,
   authenticated: false,
   email: null,
   planType: null,
@@ -185,6 +203,9 @@ export class ChatGptAccountService {
       return await this.readStatus()
     } catch (error) {
       const nexa = NexaError.wrap(error)
+      if (nexa.code === ERROR_CODES.CHATGPT_CODEX_VERSION_UNSUPPORTED) {
+        return { ...EMPTY_STATUS, unsupportedCodexVersion: nexa.safeDetail ?? 'không rõ' }
+      }
       if (nexa.code !== ERROR_CODES.CHATGPT_APP_SERVER_UNAVAILABLE) throw nexa
       return EMPTY_STATUS
     }
@@ -446,20 +467,35 @@ export class ChatGptAccountService {
       ),
     )
 
+    let initialized: unknown
     try {
-      await this.rawRequest('initialize', {
+      initialized = await this.rawRequest('initialize', {
         clientInfo: {
           name: 'nexa_desktop',
           title: 'Nexa Desktop',
           version: this.opts.appVersion,
         },
       })
-      this.write({ method: 'initialized', params: {} })
-      this.log.info('codex-app-server-ready')
     } catch (error) {
       await this.dispose()
       throw this.unavailable(error)
     }
+    // Kiểm TRƯỚC `initialized` và trước mọi thread: bản chưa kiểm không bao giờ nhận prompt.
+    const version = codexVersionFromUserAgent(
+      (initialized as { userAgent?: unknown } | null)?.userAgent,
+    )
+    if (version === null || !isSupportedCodexVersion(version)) {
+      this.log.warn('codex-version-unsupported', {
+        version: version ?? 'unknown',
+        supported: SUPPORTED_CODEX_VERSION_LINE,
+      })
+      await this.dispose()
+      throw new NexaError(ERROR_CODES.CHATGPT_CODEX_VERSION_UNSUPPORTED, {
+        safeDetail: version ?? 'không rõ',
+      })
+    }
+    this.write({ method: 'initialized', params: {} })
+    this.log.info('codex-app-server-ready', { version })
   }
 
   private request(method: string, params: Record<string, unknown>): Promise<unknown> {
@@ -725,6 +761,7 @@ export class ChatGptAccountService {
 
     return {
       appServerAvailable: true,
+      unsupportedCodexVersion: null,
       authenticated: true,
       email: boundedString(account?.['email'], 320),
       planType: boundedString(account?.['planType'], 64),

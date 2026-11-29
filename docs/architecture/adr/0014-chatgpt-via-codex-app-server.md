@@ -51,6 +51,11 @@ hoặc chặn ở một lớp mà Nexa kiểm soát được — không dựa v�
    cả `auth.json` nếu người dùng chọn xoá cả credential (S1, S2).
 7. **URL đăng nhập** mở bằng trình duyệt hệ thống chỉ khi là https tới `chatgpt.com` (kể cả
    subdomain) hoặc `auth.openai.com` (`validateAuthUrl`); URL không được log.
+8. **Ghim dòng phiên bản Codex** (`SUPPORTED_CODEX_VERSION_LINE`, hiện `0.151`): lớp 2–3 chỉ đúng
+   với phiên bản đã thử. Sau `initialize`, Nexa đọc phiên bản trong `userAgent`; bản khác dòng — hoặc
+   không đọc được — bị dừng **trước** `initialized` và trước mọi thread, nên không bao giờ nhận
+   prompt. Màn tài khoản nói rõ "phiên bản chưa được kiểm" thay vì "chưa cài". Nâng dòng phiên bản
+   = chạy lại các lượt thử của F1 với bản mới, rồi sửa hằng số.
 
 ## Phương án đã cân nhắc
 
@@ -78,7 +83,6 @@ hoặc chặn ở một lớp mà Nexa kiểm soát được — không dựa v�
 | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------- |
 | Token trong `auth.json` dạng rõ. Hướng: `-c cli_auth_credentials_store="keyring"` — giá trị đã được chấp nhận, **chưa thử đăng nhập trên Windows**. | S2, C1    |
 | Khi phiên đang mở, prompt nằm dạng rõ trong `logs_*.sqlite`; không có khoá cấu hình tắt.                                                            | S2        |
-| `codex` được tìm trên `PATH`, không ghim phiên bản. Lớp 2–3 đã thử trên một phiên bản cụ thể; bản khác có thể đổi tên feature hoặc loại item.       | —         |
 | Pipeline thứ hai (K2): gộp vào runtime, hay giữ riêng và kiểm các quy tắc chung bằng test.                                                          | K2        |
 
 ## Quy tắc từ đây

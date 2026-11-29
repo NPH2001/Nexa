@@ -111,12 +111,22 @@ export function ChatGptAccountPanel(props: {
 
       <div className="account-status" aria-live="polite">
         {busy === 'loading' && status === null && <p>Đang kiểm tra Codex CLI…</p>}
-        {status !== null && !status.appServerAvailable && (
-          <p className="warning-inline">
-            Chưa tìm thấy hoặc không khởi động được Codex CLI. Hãy cài/cập nhật Codex CLI rồi mở lại
-            Nexa.
-          </p>
-        )}
+        {status !== null &&
+          !status.appServerAvailable &&
+          status.unsupportedCodexVersion !== null && (
+            <p className="warning-inline">
+              Codex CLI {status.unsupportedCodexVersion} trên máy chưa được Nexa kiểm tra, nên chat
+              ChatGPT đang tắt. Hãy cài đúng phiên bản Codex CLI mà IT chỉ định rồi mở lại Nexa.
+            </p>
+          )}
+        {status !== null &&
+          !status.appServerAvailable &&
+          status.unsupportedCodexVersion === null && (
+            <p className="warning-inline">
+              Chưa tìm thấy hoặc không khởi động được Codex CLI. Hãy cài/cập nhật Codex CLI rồi mở
+              lại Nexa.
+            </p>
+          )}
         {status?.appServerAvailable === true && !authenticated && (
           <p>Chưa có tài khoản ChatGPT được kết nối qua Codex.</p>
         )}
