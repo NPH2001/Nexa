@@ -4,14 +4,14 @@
 - Phạm vi: test có bắt được lỗi ở những chỗ quan trọng nhất không — không phải tỉ lệ coverage.
 - Cách làm: coverage (v8) để tìm vùng chưa có test chạy qua, rồi viết test thuộc tính (property
   test) cho bất biến an toàn quan trọng nhất của vùng đó.
-- Trạng thái: **T1 đã sửa** (2026-11-29, có test hợp đồng). T2 còn mở.
+- Trạng thái: **T1 (cả bước 3) và T2 đã sửa** (2026-11-29, có test hợp đồng).
 
 ## Tóm tắt
 
 | #   | Mức | Phát hiện                                                                             |
 | --- | --- | ------------------------------------------------------------------------------------- |
 | T1  | ✅  | 12/40 tool ghi Atlassian gửi đi trường mà hộp thoại xác nhận **không hiện**           |
-| T2  | 🟡  | Lớp chặn mạng thứ hai của renderer (`onBeforeRequest`) không có test nào đỏ nếu bị gỡ |
+| T2  | ✅  | Lớp chặn mạng thứ hai của renderer (`onBeforeRequest`) không có test nào đỏ nếu bị gỡ |
 | T3  | ⚪  | Coverage tổng 81% dòng / 68% nhánh; vùng 0% là composition root — chấp nhận được      |
 
 ## T1 ✅ Preview không hiện đủ dữ liệu sắp gửi
@@ -101,9 +101,15 @@ registry. Redmine, XWiki, Graph, SDP — viết sau — đều có test kiểu "
 - **Test:** `tests/preview-completeness.test.ts` giờ kiểm thứ người dùng thấy (preview qua lưới) —
   53/53 tool đạt. Test runtime khẳng định lưới được gắn vào hộp thoại và bản ghi tool call. Test
   đột biến: gỡ lời gọi lưới ⇒ test runtime đỏ; lưới thành no-op ⇒ 14 test đỏ.
-- **Còn mở (bước 3):** nhãn rõ cho `parent_id`/`raise_on_behalf_of` trong preview viết tay.
+- **Bước 3 (đã sửa):** tạo, tạo từ template, sao chép trang hiện "Nằm dưới trang cha" kèm tên trang
+  cha đọc được (không đọc được thì nói thẳng "không đọc được tên trang"), và cảnh báo trang mới
+  thừa hưởng quyền xem của trang cha. `confluence_update_page` có `parent_id` thì hiện "Chuyển sang
+  trang cha" ở cả trường lẫn thay đổi, và cảnh báo quyền thừa hưởng đổi theo.
+  `jira_create_customer_request` hiện "Tạo nhân danh người khác" và "Người tham gia", cảnh báo ghi
+  rõ request được tạo NHÂN DANH ai, không phải tài khoản đang dùng. Test đột biến: helper tên trang
+  chỉ trả ID ⇒ 5 test đỏ; bỏ chữ "NHÂN DANH" ⇒ 1 test đỏ.
 
-## T2 🟡 Lớp chặn mạng thứ hai không được kiểm
+## T2 ✅ Lớp chặn mạng thứ hai không được kiểm
 
 `applySessionHardening` (`window.ts`) huỷ mọi request không cục bộ của renderer
 (`onBeforeRequest`) — "lớp thứ hai khi CSP bị vô hiệu bởi một lỗi cấu hình". Unit test của
@@ -112,6 +118,13 @@ registry. Redmine, XWiki, Graph, SDP — viết sau — đều có test kiểu "
 
 **Đề xuất:** tách điều kiện `isLocal` thành hàm thuần (`isLocalRendererRequest(url,
 isDevelopment)`) và unit test nó, gồm cả `http://localhost.evil.example` ở chế độ dev.
+
+**Đã sửa — và tìm thêm một lỗi thật:** điều kiện dev cũ là `url.startsWith('http://localhost')`,
+nên `http://localhost.evil.example/` và `http://localhost@evil.example/` **lọt** ở chế độ dev. Giờ
+`isLocalRendererRequest` parse URL và đòi đúng `http:` + host `localhost`, không có userinfo. Bản
+production không bị ảnh hưởng (nhánh dev tắt). `applySessionHardening` được export để test gắn
+session giả và gọi chính handler: gỡ handler hoặc cho mọi request qua ⇒ test đỏ; trả lại phép so
+tiền tố cũ ⇒ 2 test đỏ.
 
 ## T3 ⚪ Số coverage
 

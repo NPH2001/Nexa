@@ -125,7 +125,7 @@ export function createMainWindow(opts: WindowOptions): BrowserWindow {
   return window
 }
 
-function applySessionHardening(opts: WindowOptions): void {
+export function applySessionHardening(opts: Pick<WindowOptions, 'logger' | 'isDevelopment'>): void {
   const defaultSession = session.defaultSession
 
   defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -149,19 +149,38 @@ function applySessionHardening(opts: WindowOptions): void {
   // CSP có thể bị vô hiệu bởi một lỗi cấu hình, còn cái này thì không.
   defaultSession.webRequest.onBeforeRequest((details, callback) => {
     const url = details.url
-    const isLocal =
-      url.startsWith('file://') ||
-      url.startsWith(`${LOCAL_RENDERER_ORIGIN}/`) ||
-      url.startsWith('devtools://') ||
-      url.startsWith('blob:') ||
-      url.startsWith('data:') ||
-      (opts.isDevelopment && url.startsWith('http://localhost'))
-
+    const isLocal = isLocalRendererRequest(url, opts.isDevelopment)
     if (!isLocal) {
       opts.logger.warn('renderer-network-request-blocked', { scheme: safeScheme(url) })
     }
     callback({ cancel: !isLocal })
   })
+}
+
+/**
+ * Request nào của renderer được đi (lớp chặn mạng thứ hai, phản biện trục 5 T2). Ở chế độ dev chỉ
+ * nhận đúng host `localhost` — so tiền tố chuỗi từng cho `http://localhost.evil.example` lọt.
+ */
+export function isLocalRendererRequest(url: string, isDevelopment: boolean): boolean {
+  if (
+    url.startsWith('file://') ||
+    url.startsWith(`${LOCAL_RENDERER_ORIGIN}/`) ||
+    url.startsWith('devtools://') ||
+    url.startsWith('blob:') ||
+    url.startsWith('data:')
+  ) {
+    return true
+  }
+  return isDevelopment && isDevServerUrl(url)
+}
+
+function isDevServerUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' && parsed.hostname === 'localhost' && parsed.username === ''
+  } catch {
+    return false
+  }
 }
 
 export function isExternalUrlAllowed(url: string, allowedDomains: readonly string[]): boolean {

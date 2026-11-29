@@ -636,3 +636,88 @@ describe('upload attachment không nhận đường dẫn (T1)', () => {
     )
   })
 })
+
+describe('preview nói rõ đích và người được tạo hộ (T1 bước 3)', () => {
+  const registry = buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL })
+  const tool = (name: string) => registry.find((d) => d.name === name)!
+  const ctx = (readTool: () => Promise<unknown>) =>
+    ({ actingAccount: 'nguyen.van.a', targetSystemUrl: CONFLUENCE_URL, readTool }) as never
+  const readsTitle = ctx(() => Promise.resolve({ title: 'Hồ sơ mật' }))
+  const readFails = ctx(() => Promise.reject(new Error('x')))
+
+  it.each([
+    ['confluence_create_page', { space_key: 'DEV', title: 'T', parent_id: '42' }],
+    [
+      'confluence_create_page_from_template',
+      { space_key: 'DEV', title: 'T', template_id: '9', parent_id: '42' },
+    ],
+    [
+      'confluence_copy_page',
+      {
+        source_page_id: '1',
+        destination_space_key: 'DEV',
+        new_title: 'T',
+        destination_parent_id: '42',
+      },
+    ],
+  ])('%s hiện tên trang cha đọc được', async (name, input) => {
+    const preview = await tool(name).buildPreview!(input as never, readsTitle)
+
+    expect(preview.payloadFields).toContainEqual({
+      label: 'Nằm dưới trang cha',
+      value: '"Hồ sơ mật" (ID 42)',
+    })
+    expect(preview.impactWarning).toContain('quyền xem của trang cha')
+  })
+
+  it('không đọc được trang cha thì nói thẳng, không im lặng', async () => {
+    const preview = await tool('confluence_create_page').buildPreview!(
+      { space_key: 'DEV', title: 'T', parent_id: '42' } as never,
+      readFails,
+    )
+
+    expect(preview.payloadFields).toContainEqual({
+      label: 'Nằm dưới trang cha',
+      value: 'ID 42 (không đọc được tên trang)',
+    })
+  })
+
+  it('update_page có parent_id: hiện trang cha mới và cảnh báo quyền thừa hưởng', async () => {
+    const preview = await tool('confluence_update_page').buildPreview!(
+      { page_id: '7', title: 'T', parent_id: '42' } as never,
+      readsTitle,
+    )
+
+    expect(preview.payloadFields).toContainEqual({
+      label: 'Chuyển sang trang cha',
+      value: '"Hồ sơ mật" (ID 42)',
+    })
+    expect(preview.changes).toContainEqual({
+      field: 'Trang cha',
+      before: null,
+      after: '"Hồ sơ mật" (ID 42)',
+    })
+    expect(preview.impactWarning).toContain('quyền xem thừa hưởng')
+  })
+
+  it('customer request tạo hộ: hiện người được tạo hộ, người tham gia, và cảnh báo', async () => {
+    const preview = await tool('jira_create_customer_request').buildPreview!(
+      {
+        service_desk_id: '1',
+        request_type_id: '2',
+        request_field_values: '{"summary":"Cấp quyền"}',
+        raise_on_behalf_of: 'giam.doc',
+        request_participants: 'ke.toan,thu.quy',
+      } as never,
+      readFails,
+    )
+
+    expect(preview.payloadFields).toEqual(
+      expect.arrayContaining([
+        { label: 'Tạo nhân danh người khác', value: 'giam.doc' },
+        { label: 'Người tham gia (xem được request)', value: 'ke.toan,thu.quy' },
+      ]),
+    )
+    expect(preview.impactWarning).toContain('NHÂN DANH giam.doc')
+  })
+})

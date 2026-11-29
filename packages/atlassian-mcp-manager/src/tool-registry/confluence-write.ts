@@ -63,6 +63,7 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
           spaceKey: (input as { space_key: string }).space_key,
           title: (input as { title: string }).title,
           content: (input as { content?: string }).content,
+          parentId: (input as { parent_id?: string }).parent_id,
         }),
       summarizeResult: (raw) => summarizeConfluencePage(raw, confluence),
     },
@@ -95,6 +96,7 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
           spaceKey: (input as { space_key: string }).space_key,
           title: (input as { title: string }).title,
           content: `(từ template ${(input as { template_id: string }).template_id})`,
+          parentId: (input as { parent_id?: string }).parent_id,
         }),
       summarizeResult: (raw) => summarizeConfluencePage(raw, confluence),
     },
@@ -129,6 +131,7 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
           spaceKey: (input as { destination_space_key: string }).destination_space_key,
           title: (input as { new_title: string }).new_title,
           content: `(sao chép từ trang ${(input as { source_page_id: string }).source_page_id})`,
+          parentId: (input as { destination_parent_id?: string }).destination_parent_id,
         }),
       summarizeResult: (raw) => summarizeConfluencePage(raw, confluence),
     },
@@ -521,6 +524,7 @@ interface UpdatePageInput {
   page_id: string
   title: string
   content?: string
+  parent_id?: string
 }
 interface SetRestrictionsInput {
   page_id: string
@@ -530,14 +534,17 @@ interface SetRestrictionsInput {
   edit_groups?: readonly string[]
 }
 
-function previewCreatePage(opts: {
+async function previewCreatePage(opts: {
   toolName: string
   ctx: PreviewContext
   spaceKey: string
   title: string
   content?: string
+  parentId?: string | undefined
 }): Promise<ToolPreview> {
-  return Promise.resolve({
+  const parent =
+    opts.parentId === undefined ? undefined : await describePage(opts.ctx, opts.parentId)
+  return {
     toolName: opts.toolName,
     targetSystem: 'confluence',
     targetSystemUrl: opts.ctx.targetSystemUrl,
@@ -546,15 +553,34 @@ function previewCreatePage(opts: {
     payloadFields: [
       { label: 'Space', value: opts.spaceKey },
       { label: 'Tiêu đề', value: opts.title },
+      { label: 'Nằm dưới trang cha', value: parent ?? '(gốc space)' },
       ...(opts.content === undefined || opts.content === ''
         ? []
         : [truncateField('Nội dung', opts.content)]),
     ],
     changes: [{ field: `Trang mới trong space ${opts.spaceKey}`, before: null, after: opts.title }],
-    impactWarning: 'Trang mới hiển thị ngay cho mọi người có quyền xem space.',
+    impactWarning:
+      parent === undefined
+        ? 'Trang mới hiển thị ngay cho mọi người có quyền xem space.'
+        : 'Trang mới thừa hưởng quyền xem của trang cha — kiểm tra trang cha trước khi xác nhận.',
     reversible: false,
     riskLevel: 'WRITE_LOW',
-  })
+  }
+}
+
+/**
+ * Nhãn của một trang để người dùng đối chiếu: tên trang nếu đọc được, không thì chỉ ID kèm lời nói
+ * rõ là không đọc được (phản biện trục 5, T1 bước 3 — cùng nguyên tắc A1).
+ */
+async function describePage(ctx: PreviewContext, pageId: string): Promise<string> {
+  try {
+    const record = asRecord(await ctx.readTool('confluence_get_page', { page_id: pageId }))
+    const title = record?.['title']
+    if (typeof title === 'string' && title !== '') return `"${title}" (ID ${pageId})`
+  } catch {
+    // rơi xuống nhãn "không đọc được"
+  }
+  return `ID ${pageId} (không đọc được tên trang)`
 }
 
 function previewUploadAttachment(
@@ -609,6 +635,9 @@ async function previewUpdatePage(
     beforeTitle = null
   }
 
+  const newParent =
+    input.parent_id === undefined ? undefined : await describePage(ctx, input.parent_id)
+
   return {
     toolName: 'confluence_update_page',
     targetSystem: 'confluence',
@@ -621,9 +650,11 @@ async function previewUpdatePage(
       ...(input.content === undefined || input.content === ''
         ? []
         : [truncateField('Nội dung mới', input.content)]),
+      ...(newParent === undefined ? [] : [{ label: 'Chuyển sang trang cha', value: newParent }]),
     ],
     changes: [
       { field: 'Tiêu đề', before: beforeTitle, after: input.title },
+      ...(newParent === undefined ? [] : [{ field: 'Trang cha', before: null, after: newParent }]),
       ...(input.content === undefined
         ? []
         : [
@@ -634,10 +665,16 @@ async function previewUpdatePage(
             },
           ]),
     ],
-    impactWarning:
+    impactWarning: [
       beforeTitle === null
         ? 'Không đọc được trang hiện tại — không hiển thị được tiêu đề cũ. Kiểm tra kỹ trước khi xác nhận.'
         : 'Nội dung cũ sẽ bị ghi đè. Confluence giữ lịch sử phiên bản nhưng Nexa không tự hoàn tác được.',
+      ...(newParent === undefined
+        ? []
+        : [
+            'Trang cũng bị chuyển sang cây khác: quyền xem thừa hưởng của trang sẽ đổi theo trang cha mới.',
+          ]),
+    ].join(' '),
     reversible: false,
     riskLevel: 'WRITE_HIGH',
     beforeValuesMayBeStale: true,

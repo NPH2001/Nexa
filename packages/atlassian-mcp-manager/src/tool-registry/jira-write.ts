@@ -836,6 +836,8 @@ interface CustomerRequestInput {
   service_desk_id: string
   request_type_id: string
   request_field_values: string
+  raise_on_behalf_of?: string
+  request_participants?: string
 }
 interface EditCommentInput {
   issue_key: string
@@ -1374,6 +1376,12 @@ function previewCreateCustomerRequest(
       ...(fields === null
         ? [truncateField('Nội dung (JSON thô)', input.request_field_values)]
         : Object.entries(fields).map(([k, v]) => truncateField(k, stringifyMaybe(v) ?? ''))),
+      ...(input.raise_on_behalf_of === undefined || input.raise_on_behalf_of === ''
+        ? []
+        : [{ label: 'Tạo nhân danh người khác', value: input.raise_on_behalf_of }]),
+      ...(input.request_participants === undefined || input.request_participants === ''
+        ? []
+        : [{ label: 'Người tham gia (xem được request)', value: input.request_participants }]),
     ],
     changes: [
       {
@@ -1382,7 +1390,10 @@ function previewCreateCustomerRequest(
         after: summary ?? '(không có summary)',
       },
     ],
-    impactWarning: 'Request có thể gửi thông báo cho khách hàng và agent liên quan.',
+    impactWarning:
+      input.raise_on_behalf_of === undefined || input.raise_on_behalf_of === ''
+        ? 'Request có thể gửi thông báo cho khách hàng và agent liên quan.'
+        : `Request được tạo NHÂN DANH ${input.raise_on_behalf_of}, không phải ${ctx.actingAccount}. Request có thể gửi thông báo cho khách hàng và agent liên quan.`,
     reversible: false,
     riskLevel: 'WRITE_LOW',
   })
