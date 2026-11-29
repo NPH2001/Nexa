@@ -19,7 +19,7 @@ vi.mock('electron', () => ({
 }))
 
 const { FileBroker } = await import('./file-broker.js')
-const { isExternalUrlAllowed } = await import('./window.js')
+const { isOpenableExternalUrl } = await import('./external-links.js')
 const { UpdateService, compareVersions } = await import('./update-service.js')
 
 let dir: string
@@ -137,16 +137,17 @@ describe('FileBroker', () => {
 // Allowlist mở link ra ngoài (§11.2)
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe('isExternalUrlAllowed', () => {
+describe('isOpenableExternalUrl theo allowlist tổ chức', () => {
   it.each([
     ['https://jira.corp.local/browse/A-1', ['*.corp.local'], true],
     ['https://evil.example/steal', ['*.corp.local'], false],
     ['http://jira.corp.local', ['*.corp.local'], false],
     ['https://user:pw@jira.corp.local', ['*.corp.local'], false],
     ['javascript:alert(1)', [], false],
-    ['https://bat-ky-dau.example', [], true],
+    // Allowlist rỗng KHÔNG còn nghĩa là mở mọi host (phản biện trục 1, F5).
+    ['https://bat-ky-dau.example', [], false],
   ])('%s với allowlist %j → %s', (url, allowlist, expected) => {
-    expect(isExternalUrlAllowed(url, allowlist)).toBe(expected)
+    expect(isOpenableExternalUrl(url, [], allowlist)).toBe(expected)
   })
 })
 

@@ -3,9 +3,7 @@
 - Ngày: 2026-11-29 · Nhánh: `feat/connect-m365-sdp`
 - Phạm vi: dữ liệu nội bộ có ra được provider ngoài không; nội dung độc hại có điều khiển được
   hành động không.
-- Trạng thái: **F1, F2, F3, F6 đã sửa** (2026-11-29, có test hợp đồng). F5 còn mở, mỗi lỗi có test
-  `it.fails` khoá lại: test xanh khi lỗi còn đó, đỏ ngay khi lỗi được sửa — người sửa gỡ `.fails`
-  để test thành hợp đồng. F4 chờ ATTT.
+- Trạng thái: **F1, F2, F3, F5, F6 đã sửa** (2026-11-29, có test hợp đồng). F4 chờ ATTT.
 
 ## Tóm tắt
 
@@ -15,7 +13,7 @@
 | F2  | ✅  | Đổi model giữa hội thoại đẩy nội dung mail/Teams/SDP ra provider ngoài     | `chat-controller.test.ts` — **đã sửa**       |
 | F3  | ✅  | Trích xuất và gợi ý BA gửi tài liệu nguồn tới model mặc định, kể cả OpenAI | `ba-extraction.test.ts`, `ba-review.test.ts` |
 | F4  | 🟠  | Ranh giới chỉ phủ Outlook/Teams/SDP; Jira/Confluence/Redmine/XWiki tự do   | Đọc mã — quyết định của ATTT                 |
-| F5  | 🟠  | Allowlist rỗng (mặc định) cho mở mọi link https — kênh rò qua một cú click | `window.test.ts` — 1 test `it.fails`         |
+| F5  | ✅  | Allowlist rỗng (mặc định) cho mở mọi link https — kênh rò qua một cú click | `window.test.ts` — 1 test `it.fails`         |
 | F6  | ✅  | Kết quả tool vào context không có rào "đây là dữ liệu, không phải chỉ dẫn" | Đọc mã                                       |
 
 ## F1 🔴 Codex app-server: rào chắn duy nhất là một câu trong prompt
@@ -128,7 +126,7 @@ cả năm job gọi model một lần đi qua `openOneShotModel` với `dataScop
 Jira/Redmine tới OpenAI không bị chặn — trong khi tri thức BA, cùng bản chất "tri thức nghiệp vụ",
 thì bị chặn. Không phải lỗi mã; **cần ATTT quyết** và ghi lại (bổ sung vào OPEN-QUESTIONS F1).
 
-## F5 🟠 Kênh rò qua link
+## F5 ✅ Kênh rò qua link
 
 - `isExternalUrlAllowed` cho mở mọi https khi `allowedDomains` rỗng (`window.ts:176`) — và
   `policy.json` phát hành với `[]`.
@@ -140,6 +138,23 @@ thì bị chặn. Không phải lỗi mã; **cần ATTT quyết** và ghi lại 
 
 **Hướng sửa đề xuất:** allowlist rỗng = chỉ host đã cấu hình (như `isOpenableExternalUrl`), gộp hai
 handler thành một.
+
+**Đã sửa:**
+
+- Một handler mở link duy nhất (`index.ts`, mức app); handler của cửa sổ chính và
+  `isExternalUrlAllowed` đã gỡ. Test wiring khẳng định chỉ có một `setWindowOpenHandler` trong main.
+- `isOpenableExternalUrl(url, kết nối, allowedDomains)`: https, không userinfo, và host là
+  Microsoft, host của kết nối đã cấu hình, hoặc khớp `allowedDomains`. **Allowlist rỗng không mở
+  host lạ.** Link bị chặn được ghi log (chỉ scheme).
+- Link bài viết của startup task đến từ feed bất kỳ: chúng mở được khi **đúng nguyên URL** là một
+  bài Nexa đã tự tải ở lượt chạy gần nhất (`isFetchedEntryLink`) — thêm query vào là bị chặn.
+- `main.test.ts` từng có một test khẳng định chính lỗi này (`https://bat-ky-dau.example` với
+  allowlist rỗng ⇒ mở); đã đảo kỳ vọng. Test đột biến: trả luật cũ ⇒ 3 test đỏ; gắn lại handler thứ
+  hai ⇒ test wiring đỏ.
+- Đánh đổi: link tới host ngoài danh sách (ví dụ một trang tài liệu công khai model dẫn ra) không
+  mở được bằng cú click nữa; app không có menu chuột phải, nhưng nút sao chép
+  của tin nhắn chép cả URL nếu thật sự cần. IT thêm host vào
+  `allowedDomains` nếu muốn mở.
 
 ## F6 ✅ Kết quả tool không được rào
 

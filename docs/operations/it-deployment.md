@@ -60,8 +60,10 @@ Get-AuthenticodeSignature Nexa-1.0.0.msi | Format-List Status, SignerCertificate
 
 ```jsonc
 {
-  // §11.2 — allowlist domain. RỖNG NGHĨA LÀ KHÔNG GIỚI HẠN.
+  // §11.2 — allowlist domain. Với ĐÍCH KẾT NỐI: RỖNG NGHĨA LÀ KHÔNG GIỚI HẠN.
   // Đây là biện pháp giảm thiểu chính cho rủi ro "người dùng nhập URL giả, PAT bay sai đích".
+  // Với LINK người dùng bấm (câu trả lời, bản tin): chỉ mở host Microsoft, host của kết nối đã
+  // cấu hình và host trong danh sách này — rỗng thì KHÔNG mở host lạ (phản biện trục 1, F5).
   // Đề nghị ATTT bắt buộc điền — xem OPEN-QUESTIONS D2.
   // Nếu allowDirectOpenAi=true thì phải thêm api.openai.com — nếu không, kết nối đó sẽ bị
   // chặn bởi chính allowlist này.
@@ -127,11 +129,11 @@ chạy qua `uvx`, thì máy trạm cần Python/uv. Chốt xong A4 thì phần n
 
 ## Dữ liệu người dùng
 
-| Đường dẫn                               | Nội dung                                                  |
-| --------------------------------------- | --------------------------------------------------------- |
-| `%APPDATA%\Nexa\nexa.db`                | Hội thoại — **đã mã hoá** bằng khoá gắn tài khoản Windows |
-| `%APPDATA%\Nexa\secure\credentials.bin` | API key và PAT — bảo vệ bằng DPAPI                        |
-| `%APPDATA%\Nexa\logs\`                  | Log chẩn đoán đã che thông tin nhạy cảm, giữ 14 ngày      |
+| Đường dẫn                               | Nội dung                                                      |
+| --------------------------------------- | ------------------------------------------------------------- |
+| `%APPDATA%\Nexa\nexa.db`                | Hội thoại — **đã mã hoá** bằng khoá gắn tài khoản Windows     |
+| `%APPDATA%\Nexa\secure\credentials.bin` | API key và PAT — bảo vệ bằng DPAPI                            |
+| `%APPDATA%\Nexa\logs\`                  | Log chẩn đoán đã che thông tin nhạy cảm, giữ theo màn Dữ liệu |
 
 **Gỡ cài đặt KHÔNG xoá dữ liệu này** (`deleteAppDataOnUninstall: false`). Hội thoại là tài sản
 của người dùng; việc xoá để họ tự quyết qua Cài đặt → Dữ liệu → Xoá toàn bộ.

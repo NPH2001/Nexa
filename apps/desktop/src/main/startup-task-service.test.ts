@@ -254,3 +254,20 @@ describe('StartupTaskService — quản lý và hỏi tiếp', () => {
     expect(t.conversations.listMessages(conversationId, 10)).toHaveLength(1)
   })
 })
+
+describe('StartupTaskService — link bài đã tải (F5)', () => {
+  it('chỉ nhận đúng URL bài Nexa đã tải, và không gì khi tính năng tắt', async () => {
+    const t = setup()
+    t.create()
+    await t.service.runDueTasks()
+    const link = t.service.list()[0]?.run?.entries[0]?.link ?? ''
+
+    expect(link).toMatch(/^https:\/\//)
+    expect(t.service.isFetchedEntryLink(link)).toBe(true)
+    expect(t.service.isFetchedEntryLink(`${link}?d=du-lieu`)).toBe(false)
+    expect(t.service.isFetchedEntryLink('https://a.example/khac')).toBe(false)
+
+    t.setEnabled(false)
+    expect(t.service.isFetchedEntryLink(link)).toBe(false)
+  })
+})

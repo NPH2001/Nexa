@@ -1,5 +1,4 @@
-import { BrowserWindow, nativeTheme, session, shell } from 'electron'
-import { matchesAllowlist } from '@nexa/security'
+import { BrowserWindow, nativeTheme, session } from 'electron'
 import type { ThemePreference } from '@nexa/shared-types'
 import type { Logger } from '@nexa/observability'
 
@@ -37,7 +36,6 @@ export interface WindowOptions {
   readonly preloadPath: string
   readonly rendererUrl: string
   readonly logger: Logger
-  readonly allowedDomains: readonly string[]
   readonly isDevelopment: boolean
   readonly theme: ThemePreference
 }
@@ -110,16 +108,6 @@ export function createMainWindow(opts: WindowOptions): BrowserWindow {
     }
   })
 
-  // Link ngoài mở bằng trình duyệt hệ thống, và chỉ khi thuộc allowlist (§11.2).
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isExternalUrlAllowed(url, opts.allowedDomains)) {
-      void shell.openExternal(url)
-    } else {
-      opts.logger.warn('external-open-blocked', { scheme: safeScheme(url) })
-    }
-    return { action: 'deny' }
-  })
-
   void window.loadURL(opts.rendererUrl)
 
   return window
@@ -181,19 +169,6 @@ function isDevServerUrl(url: string): boolean {
   } catch {
     return false
   }
-}
-
-export function isExternalUrlAllowed(url: string, allowedDomains: readonly string[]): boolean {
-  let parsed: URL
-  try {
-    parsed = new URL(url)
-  } catch {
-    return false
-  }
-  if (parsed.protocol !== 'https:') return false
-  if (parsed.username !== '' || parsed.password !== '') return false
-  if (allowedDomains.length === 0) return true
-  return matchesAllowlist(parsed.hostname, allowedDomains)
 }
 
 /** Chỉ lấy scheme để log — URL đầy đủ có thể chứa token trong query. */

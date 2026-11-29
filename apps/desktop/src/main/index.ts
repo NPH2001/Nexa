@@ -138,7 +138,6 @@ function openWindow(activeServices: NexaServices): BrowserWindow {
     preloadPath: join(app.getAppPath(), 'out', 'preload', 'index.cjs'),
     rendererUrl: devServerUrl ?? RENDERER_ENTRY_URL,
     logger: activeServices.logger,
-    allowedDomains: activeServices.policy.allowedDomains,
     isDevelopment,
     theme: activeServices.settings.get().theme,
   })
@@ -438,14 +437,23 @@ app.on('will-quit', (event) => {
   void pending.dispose().finally(() => app.exit(0))
 })
 
-// §11.1: chặn mọi cửa sổ mới và mọi lần gắn webview — không có tính năng nào cần chúng. Link của
-// bản tin tới host đã biết được mở bằng trình duyệt mặc định thay vì một cửa sổ Electron.
+// §11.1: chặn mọi cửa sổ mới và mọi lần gắn webview — không có tính năng nào cần chúng. Link tới
+// host đã biết được mở bằng trình duyệt mặc định thay vì một cửa sổ Electron. Đây là handler mở
+// link DUY NHẤT: Electron chỉ giữ handler gắn sau cùng, nên một handler thứ hai trên cửa sổ chính
+// sẽ âm thầm thay luật này (phản biện trục 1, F5).
 app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
     const active = services
     if (active !== null) {
       const bases = active.connections.list().map((c) => c.baseUrl)
-      if (isOpenableExternalUrl(url, bases)) void shell.openExternal(url)
+      if (
+        isOpenableExternalUrl(url, bases, active.policy.allowedDomains) ||
+        active.startupTasks.isFetchedEntryLink(url)
+      ) {
+        void shell.openExternal(url)
+      } else {
+        active.logger.warn('external-open-blocked', { scheme: url.split(':', 1)[0] ?? 'unknown' })
+      }
     }
     return { action: 'deny' }
   })

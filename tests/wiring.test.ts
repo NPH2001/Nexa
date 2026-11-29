@@ -305,3 +305,14 @@ describe('số message bị lược bỏ đi hết đường tới người dùn
     expect(app).toContain('event.truncatedContextCount')
   })
 })
+
+describe('mở link ra ngoài (F5)', () => {
+  it('chỉ có đúng một handler mở link — Electron chỉ giữ handler gắn sau cùng', () => {
+    const main = readdirSync(`${root}apps/desktop/src/main`)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+      .filter((f) => read(`apps/desktop/src/main/${f}`).includes('setWindowOpenHandler('))
+
+    expect(main).toEqual(['index.ts'])
+    expect(read('apps/desktop/src/main/index.ts').match(/setWindowOpenHandler\(/g)).toHaveLength(1)
+  })
+})

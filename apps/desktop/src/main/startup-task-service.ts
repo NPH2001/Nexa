@@ -57,6 +57,18 @@ export class StartupTaskService {
     return this.deps.repository.list(this.deps.profileId).map((task) => this.view(task))
   }
 
+  /**
+   * Link có đúng là một bài Nexa đã tự tải trong lượt chạy gần nhất không — để thẻ công việc và tin
+   * tiếp nối mở được bài từ feed bất kỳ mà không mở cửa cho link do model sinh (phản biện trục 1,
+   * F5). So khớp nguyên URL, không theo host. Tính năng tắt thì không có link nào.
+   */
+  isFetchedEntryLink(url: string): boolean {
+    if (!this.deps.enabled()) return false
+    return this.deps.repository
+      .list(this.deps.profileId)
+      .some((task) => this.deps.repository.getRun(task.id)?.entries.some((e) => e.link === url))
+  }
+
   save(input: StartupTaskSaveInput): StartupTaskSaveResult {
     this.requireEnabled()
     const policy = this.deps.urlPolicy()
