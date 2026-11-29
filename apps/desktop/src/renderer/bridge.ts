@@ -23,6 +23,7 @@ import type {
   ChatDoneEvent,
   ConfirmationRequest,
   ChatGptAccountStatus,
+  M365Status,
   ChatGptModel,
   ChatModelProvider,
   CheckInSuggestion,
@@ -134,6 +135,12 @@ export const api = {
     logout: () => call<ChatGptAccountStatus>('chatgpt:logout'),
   },
 
+  m365: {
+    status: () => call<M365Status>('m365:status'),
+    connect: () => call<M365Status>('m365:connect'),
+    disconnect: () => call<M365Status>('m365:disconnect'),
+  },
+
   models: {
     list: () => call<ModelConfig[]>('model:list'),
     add: (input: {
@@ -223,7 +230,12 @@ export const api = {
   },
 
   commitments: {
-    list: (includeCompleted = false) => call<Commitment[]>('commitment:list', { includeCompleted }),
+    /** `caseId` chỉ lấy cam kết của một hồ sơ; main chặn khi BA Workbench tắt. */
+    list: (includeCompleted = false, caseId?: string) =>
+      call<Commitment[]>('commitment:list', {
+        includeCompleted,
+        ...(caseId === undefined ? {} : { caseId }),
+      }),
     create: (input: {
       title: string
       nextAction?: string | null
@@ -231,6 +243,7 @@ export const api = {
       dueAt?: string | null
       checkInAt?: string | null
       sourceConversationId?: string | null
+      caseId?: string | null
     }) => call<Commitment>('commitment:create', input),
     update: (
       id: string,
@@ -241,6 +254,8 @@ export const api = {
         dueAt?: string | null
         checkInAt?: string | null
         sourceConversationId?: string | null
+        /** `null` gỡ liên kết hồ sơ; vắng mặt là giữ nguyên. */
+        caseId?: string | null
       },
     ) => call<Commitment>('commitment:update', { id, ...patch }),
     remove: (id: string) => call<{ ok: boolean }>('commitment:delete', { id }),

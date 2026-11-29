@@ -77,10 +77,7 @@ function page(counts: Partial<BaErrorCodePageView['counts']> = {}): BaErrorCodeP
 
 describe('nhóm item tài liệu', () => {
   it('tách phần cần soát ra khỏi các nhóm', () => {
-    const result = groupItems([
-      item({ id: 'a' }),
-      item({ id: 'b', needsReview: true }),
-    ])
+    const result = groupItems([item({ id: 'a' }), item({ id: 'b', needsReview: true })])
     expect(result.groups.flatMap((group) => group.items).map((entry) => entry.id)).toEqual(['a'])
     expect(result.needsReview.map((entry) => entry.id)).toEqual(['b'])
   })
@@ -104,10 +101,7 @@ describe('nhóm item tài liệu', () => {
   })
 
   it('sắp item trong nhóm theo ordinal', () => {
-    const result = groupItems([
-      item({ id: 'b', ordinal: 2 }),
-      item({ id: 'a', ordinal: 1 }),
-    ])
+    const result = groupItems([item({ id: 'b', ordinal: 2 }), item({ id: 'a', ordinal: 1 })])
     expect(result.groups[0]?.items.map((entry) => entry.id)).toEqual(['a', 'b'])
   })
 })
@@ -382,7 +376,13 @@ describe('tóm tắt báo cáo review', () => {
         rulesPassed: 14,
         excludedNeedsReview: 3,
         rules: [
-          { id: 'R-TPL-01', description: 'Mục bắt buộc', status: 'skipped', findingCount: 0, missing: 'template' },
+          {
+            id: 'R-TPL-01',
+            description: 'Mục bắt buộc',
+            status: 'skipped',
+            findingCount: 0,
+            missing: 'template',
+          },
         ],
       }),
     )
@@ -404,8 +404,20 @@ describe('luật chưa kiểm được', () => {
     const text = describeSkippedRules(
       report({
         rules: [
-          { id: 'R-TPL-01', description: '', status: 'skipped', findingCount: 0, missing: 'template' },
-          { id: 'R-KB-01', description: '', status: 'skipped', findingCount: 0, missing: 'knowledge' },
+          {
+            id: 'R-TPL-01',
+            description: '',
+            status: 'skipped',
+            findingCount: 0,
+            missing: 'template',
+          },
+          {
+            id: 'R-KB-01',
+            description: '',
+            status: 'skipped',
+            findingCount: 0,
+            missing: 'knowledge',
+          },
         ],
       }),
     )

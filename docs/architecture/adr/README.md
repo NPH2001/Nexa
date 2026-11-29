@@ -19,6 +19,7 @@ Câu hỏi tương ứng nằm ở [`docs/OPEN-QUESTIONS.md`](../../OPEN-QUESTIO
 | [0009](0009-tool-preset-scoping.md) | Thu hẹp danh mục tool theo ngữ cảnh bằng preset cố định | Đề xuất — mở rộng bởi 0010 | H1 |
 | [0010](0010-multi-mcp-router.md) | Nhiều MCP server HTTP qua một router: Redmine và XWiki | Đề xuất | M1, M2, M3 |
 | [0011](0011-custom-agent-tool-ceiling.md) | Agent tuỳ biến: trần tool là phép giao trong tập preset đóng | Đề xuất | — |
+| [0012](0012-direct-rest-tool-source-and-wam.md) | Nguồn tool REST trực tiếp (Graph, SDP) và SSO Microsoft 365 qua WAM | Đề xuất | N1–N4 |
 
 ## Cách dùng
 

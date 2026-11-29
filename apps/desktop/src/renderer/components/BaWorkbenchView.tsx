@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type {
+  Conversation,
   BaDocumentView,
   BaFindingView,
   BaProjectionsView,
@@ -39,8 +40,9 @@ import {
 /**
  * Đích **Nghiệp vụ** — bề mặt BA duy nhất (openspec `add-ba-workbench` D9).
  *
- * Các công cụ nằm trong bốn tab của đích này. Không có gì của BA rò sang Chat, Hôm nay hay
- * Mục tiêu — ranh giới UI là một trong sáu ranh giới giữ tính năng BA nằm gọn một chỗ.
+ * Các công cụ nằm trong bốn tab của đích này. Ngoại lệ duy nhất là liên kết cam kết ↔ hồ sơ
+ * (openspec `connect-today-commitments-and-cases`): Hôm nay và Mục tiêu chỉ hiện tên hồ sơ và
+ * nút mở về đây; nội dung hồ sơ vẫn chỉ nằm trong tab Hồ sơ.
  */
 
 type Tab = 'knowledge' | 'documents' | 'checklists' | 'templates'
@@ -63,11 +65,19 @@ const emptyDraft = (): KnowledgeDraft => ({ title: '', body: '', category: 'rule
 
 export function BaWorkbenchView(props: {
   enabled: boolean
+  conversations: readonly Conversation[]
+  /** Mở thẳng tab Hồ sơ ở đúng hồ sơ này. */
+  focusCaseId: string | null
+  onBack: (() => void) | null
+  onOpenToday: () => void
   onOpenSettings: () => void
   onError: (error: unknown, fallback: string) => void
   onToast: (toast: Omit<Toast, 'id'>) => void
 }): React.JSX.Element {
-  const [tab, setTab] = useState<Tab>('knowledge')
+  const [tab, setTab] = useState<Tab>(props.focusCaseId === null ? 'knowledge' : 'checklists')
+  useEffect(() => {
+    if (props.focusCaseId !== null) setTab('checklists')
+  }, [props.focusCaseId])
 
   if (!props.enabled) {
     return (
@@ -78,9 +88,14 @@ export function BaWorkbenchView(props: {
           Không gian Nghiệp vụ đang tắt. Bật cờ <strong>Business Analyst workbench</strong> trong
           Cài đặt → Tính năng. Nếu tổ chức đã khoá cờ này bằng chính sách, bạn cần liên hệ IT.
         </p>
-        <button type="button" className="btn" onClick={props.onOpenSettings}>
-          Mở cài đặt tính năng
-        </button>
+        <div className="actions">
+          <button type="button" className="btn" onClick={props.onOpenSettings}>
+            Mở cài đặt tính năng
+          </button>
+          <button type="button" className="btn" onClick={props.onOpenToday}>
+            Về Hôm nay
+          </button>
+        </div>
       </section>
     )
   }
@@ -133,7 +148,13 @@ export function BaWorkbenchView(props: {
       ) : tab === 'documents' ? (
         <DocumentsTab onError={props.onError} onToast={props.onToast} />
       ) : tab === 'checklists' ? (
-        <BankChecklistPanel onError={props.onError} onToast={props.onToast} />
+        <BankChecklistPanel
+          conversations={props.conversations}
+          focusCaseId={props.focusCaseId}
+          onBack={props.onBack}
+          onError={props.onError}
+          onToast={props.onToast}
+        />
       ) : (
         <TemplatesTab onError={props.onError} />
       )}

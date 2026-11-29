@@ -22,11 +22,12 @@ const conn = (over: Partial<Connection>): Connection => ({
 })
 
 describe('nhóm cài đặt', () => {
-  it('đủ 12 mục, mỗi mục thuộc đúng một nhóm, gom trong 4 nhóm', () => {
+  it('đủ 14 mục, mỗi mục thuộc đúng một nhóm, gom trong 4 nhóm', () => {
     expect(SETTINGS_GROUPS).toHaveLength(4)
-    expect(SETTINGS_TAB_ORDER).toHaveLength(12)
-    expect(new Set(SETTINGS_TAB_ORDER).size).toBe(12)
+    expect(SETTINGS_TAB_ORDER).toHaveLength(14)
+    expect(new Set(SETTINGS_TAB_ORDER).size).toBe(14)
     expect(groupOfTab('jira').label).toBe('Công cụ làm việc')
+    expect(groupOfTab('sdp').label).toBe('Công cụ làm việc')
   })
 })
 
@@ -50,6 +51,11 @@ describe('connectionStatusOf', () => {
     expect(connectionStatusOf('appearance', [])).toBeNull()
   })
 
+  it('mục ServiceDesk Plus đọc trạng thái của kết nối sdp', () => {
+    expect(connectionStatusOf('sdp', [])).toBe('none')
+    expect(connectionStatusOf('sdp', [conn({ type: 'sdp' })])).toBe('untested')
+  })
+
   it('phân biệt chưa cấu hình, đã lưu chưa kiểm tra, lỗi và đã kết nối', () => {
     const checkedAt = '2026-11-02T00:00:00.000Z'
     expect(connectionStatusOf('litellm', [])).toBe('none')
@@ -58,9 +64,7 @@ describe('connectionStatusOf', () => {
     expect(connectionStatusOf('litellm', [conn({ lastTest: { ok: false, checkedAt } })])).toBe(
       'error',
     )
-    expect(connectionStatusOf('litellm', [conn({ lastTest: { ok: true, checkedAt } })])).toBe(
-      'ok',
-    )
+    expect(connectionStatusOf('litellm', [conn({ lastTest: { ok: true, checkedAt } })])).toBe('ok')
   })
 })
 
@@ -81,7 +85,8 @@ describe('onboardingSteps', () => {
   })
 
   it('kết nối Jira không tính là nhà cung cấp AI', () => {
-    expect(onboardingSteps([conn({ type: 'jira', lastTest: { ok: true, checkedAt } })], false))
-      .toEqual({ saved: false, tested: false })
+    expect(
+      onboardingSteps([conn({ type: 'jira', lastTest: { ok: true, checkedAt } })], false),
+    ).toEqual({ saved: false, tested: false })
   })
 })

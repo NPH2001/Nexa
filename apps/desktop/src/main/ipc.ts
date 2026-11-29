@@ -7,8 +7,10 @@ import {
   fail,
   ok,
   type ChatModelProvider,
+  type Commitment,
   type Envelope,
   type IpcChannel,
+  type M365Status,
 } from '@nexa/shared-types'
 import { SECURITY_EVENTS, newRequestId } from '@nexa/observability'
 import { isImageKind, type ProcessedDocument } from '@nexa/document-processor'
@@ -120,6 +122,20 @@ function requireOwned<T extends { readonly profileId: string }>(
   return record
 }
 
+/**
+ * Hàng rào cờ BA Workbench, dùng cho namespace `ba:*` và cho quan hệ cam kết ↔ hồ sơ.
+ *
+ * Renderer đã ẩn đích Nghiệp vụ khi cờ tắt, nhưng renderer là bên không đáng tin (§5.3): nó có
+ * thể gọi thẳng channel. Đây mới là chỗ quyết định.
+ */
+function requireBaWorkbench(services: NexaServices): void {
+  if (!services.settings.get().features.baWorkbench) {
+    throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
+      safeDetail: 'ba workbench is disabled by settings or org policy',
+    })
+  }
+}
+
 /** Dùng chung cho `commitment:*` và `checkin:unmute` (bỏ tắt nhắc của một cam kết). */
 function requireCommitmentForCurrentProfile(services: NexaServices, id: string) {
   return requireOwned(
@@ -185,6 +201,7 @@ function buildHandlers(ctx: IpcContext): HandlerMap {
   return {
     ...registerConnectionHandlers(ctx, mcpLifecycle),
     ...registerChatGptHandlers(ctx),
+    ...registerM365Handlers(ctx),
     ...registerModelHandlers(ctx),
     ...registerConversationHandlers(ctx),
     ...registerAgentHandlers(ctx),
@@ -255,6 +272,35 @@ function registerChatGptHandlers(ctx: IpcContext): HandlersOf<'chatgpt'> {
     },
     // Cho phép đăng xuất kể cả khi policy vừa đổi để người dùng luôn gỡ được phiên cũ.
     'chatgpt:logout': () => services.chatgpt.logout(),
+  }
+}
+
+// ── Microsoft 365 (Outlook + Teams) ──────────────────────────────────
+/** Trạng thái lúc broker còn đang nạp ở nền (`initM365` chưa xong). */
+const M365_LOADING: M365Status = { state: 'connecting' }
+
+function registerM365Handlers(ctx: IpcContext): HandlersOf<'m365'> {
+  const { services } = ctx
+  // Chỉ trả trạng thái và tài khoản — token không bao giờ rời main process (spec M365 auth).
+  const status = (): M365Status => services.m365?.auth.status ?? M365_LOADING
+  return {
+    'm365:status': status,
+    'm365:connect': async () => {
+      const session = services.m365
+      if (session === null) {
+        throw new NexaError(ERROR_CODES.M365_NOT_CONFIGURED, {
+          safeDetail: 'microsoft 365 still loading',
+        })
+      }
+      const result = await session.auth.connect()
+      services.briefing.invalidate()
+      return result
+    },
+    'm365:disconnect': async () => {
+      const result = (await services.m365?.auth.disconnect()) ?? status()
+      services.briefing.invalidate()
+      return result
+    },
   }
 }
 
@@ -503,12 +549,38 @@ function registerMemoryHandlers(ctx: IpcContext): HandlersOf<'memory'> {
 function registerCommitmentHandlers(ctx: IpcContext): HandlersOf<'commitment'> {
   const { services } = ctx
 
+  /**
+   * Quan hệ hồ sơ chỉ tồn tại khi BA Workbench bật (D6): cờ tắt thì chặn mọi truy vấn/mutation
+   * quan hệ, kể cả gỡ liên kết. Hồ sơ phải thuộc profile hiện tại — repository kiểm lại lần nữa
+   * trong transaction.
+   */
+  const requireCaseLinkAllowed = (caseId: string | null | undefined): void => {
+    if (caseId === undefined) return
+    requireBaWorkbench(services)
+    if (caseId === null) return
+    requireOwned(
+      services.bankChecklists.get(caseId),
+      services.profileId,
+      'case not found for current profile',
+    )
+  }
+
+  /** Cờ BA tắt thì renderer không thấy liên kết; DB vẫn giữ nguyên để bật lại dùng tiếp. */
+  const toView = (commitment: Commitment): Commitment =>
+    services.settings.get().features.baWorkbench ? commitment : { ...commitment, caseId: null }
+
   return {
-    'commitment:list': (input) =>
-      services.commitments.list(services.profileId, {
-        includeCompleted: input.includeCompleted,
-      }),
+    'commitment:list': (input) => {
+      requireCaseLinkAllowed(input.caseId)
+      return services.commitments
+        .list(services.profileId, {
+          includeCompleted: input.includeCompleted,
+          ...(input.caseId === undefined ? {} : { caseId: input.caseId }),
+        })
+        .map(toView)
+    },
     'commitment:create': (input) => {
+      requireCaseLinkAllowed(input.caseId ?? undefined)
       const commitment = services.commitments.create({
         profileId: services.profileId,
         title: input.title,
@@ -517,6 +589,7 @@ function registerCommitmentHandlers(ctx: IpcContext): HandlersOf<'commitment'> {
         dueAt: input.dueAt,
         checkInAt: input.checkInAt,
         sourceConversationId: input.sourceConversationId,
+        caseId: input.caseId,
       })
       recordLocalMutation(services, {
         type: 'commitment_mutation',
@@ -525,10 +598,11 @@ function registerCommitmentHandlers(ctx: IpcContext): HandlersOf<'commitment'> {
         subjectId: commitment.id,
       })
       services.checkIns.reconcile()
-      return commitment
+      return toView(commitment)
     },
     'commitment:update': (input) => {
       requireCommitmentForCurrentProfile(services, input.id)
+      requireCaseLinkAllowed(input.caseId)
       const commitment = services.commitments.update(input.id, {
         title: input.title,
         nextAction: input.nextAction,
@@ -536,6 +610,7 @@ function registerCommitmentHandlers(ctx: IpcContext): HandlersOf<'commitment'> {
         dueAt: input.dueAt,
         checkInAt: input.checkInAt,
         sourceConversationId: input.sourceConversationId,
+        caseId: input.caseId,
       })
       recordLocalMutation(services, {
         type: 'commitment_mutation',
@@ -544,7 +619,7 @@ function registerCommitmentHandlers(ctx: IpcContext): HandlersOf<'commitment'> {
         subjectId: commitment.id,
       })
       services.checkIns.reconcile()
-      return commitment
+      return toView(commitment)
     },
     'commitment:delete': (input) => {
       requireCommitmentForCurrentProfile(services, input.id)
@@ -625,22 +700,10 @@ function registerBriefingHandlers(ctx: IpcContext): HandlersOf<'briefing'> {
 function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
   const { services } = ctx
 
-  /**
-   * Hàng rào cờ cho toàn bộ namespace `ba:*`.
-   *
-   * Renderer đã ẩn đích Nghiệp vụ khi cờ tắt, nhưng renderer là bên không đáng tin (§5.3): nó có
-   * thể gọi thẳng channel. Đây mới là chỗ quyết định.
-   */
-  const requireBaWorkbench = (): void => {
-    if (!services.settings.get().features.baWorkbench) {
-      throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
-        safeDetail: 'ba workbench is disabled by settings or org policy',
-      })
-    }
-  }
+  const requireBa = (): void => requireBaWorkbench(services)
 
   const requireBaKnowledgeForCurrentProfile = (id: string) => {
-    requireBaWorkbench()
+    requireBa()
     return requireOwned(
       services.baKnowledge.get(id),
       services.profileId,
@@ -649,7 +712,7 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
   }
 
   const requireBaDocumentForCurrentProfile = (id: string) => {
-    requireBaWorkbench()
+    requireBa()
     return requireOwned(
       services.baDocuments.get(id),
       services.profileId,
@@ -658,7 +721,7 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
   }
 
   const requireBankChecklistForCurrentProfile = (id: string) => {
-    requireBaWorkbench()
+    requireBa()
     return requireOwned(
       services.bankChecklists.get(id),
       services.profileId,
@@ -722,7 +785,7 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
 
   return {
     'ba:knowledge:list': (input) => {
-      requireBaWorkbench()
+      requireBa()
       return services.baKnowledge
         .list(services.profileId, {
           ...(input.status !== undefined ? { status: input.status } : {}),
@@ -731,7 +794,7 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
         .map(toKnowledgeView)
     },
     'ba:knowledge:create': (input) => {
-      requireBaWorkbench()
+      requireBa()
       // Renderer tạo item thì luôn là người dùng gõ tay. `status` không nhận từ renderer: item
       // mới luôn là draft, chốt là một channel riêng.
       const item = services.baKnowledge.create({
@@ -777,20 +840,20 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
       return services.baKnowledge.link(input.fromId, input.toId, input.kind)
     },
     'ba:knowledge:unlink': (input) => {
-      requireBaWorkbench()
+      requireBa()
       services.baKnowledge.unlink(input.linkId)
       return { ok: true }
     },
     'ba:knowledge:stats': () => {
-      requireBaWorkbench()
+      requireBa()
       return services.baKnowledge.stats(services.profileId)
     },
     'ba:document:list': () => {
-      requireBaWorkbench()
+      requireBa()
       return services.baDocuments.list(services.profileId).map(toDocumentView)
     },
     'ba:document:create': (input) => {
-      requireBaWorkbench()
+      requireBa()
       return toDocumentView(
         services.baDocuments.create({
           profileId: services.profileId,
@@ -835,7 +898,7 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
     },
 
     'ba:template:list': () => {
-      requireBaWorkbench()
+      requireBa()
       // Chỉ đọc: không có create/update/delete. Chuẩn của tổ chức do IT phân phối (D12).
       return {
         templates: services.baStandards.templates,
@@ -850,7 +913,7 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
       }
     },
     'ba:checklist:templates': () => {
-      requireBaWorkbench()
+      requireBa()
       return services.bankChecklistTemplates.map((template) => ({
         id: template.id,
         version: template.version,
@@ -864,13 +927,13 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
       }))
     },
     'ba:checklist:list': () => {
-      requireBaWorkbench()
+      requireBa()
       return services.bankChecklists
         .list(services.profileId)
         .map(({ profileId: _, ...item }) => item)
     },
     'ba:checklist:create': (input) => {
-      requireBaWorkbench()
+      requireBa()
       const template = services.bankChecklist.findTemplate(input.templateId)
       const item = services.bankChecklists.create({
         profileId: services.profileId,
@@ -1278,6 +1341,8 @@ function registerDataHandlers(ctx: IpcContext): HandlersOf<'data'> {
     'data:purge': (input) => {
       services.store.purgeProfile(services.profileId)
       services.search.clear()
+      // Snapshot Redmine và đoạn dẫn trong RAM có thể mang tiêu đề cam kết/hồ sơ vừa bị purge.
+      services.briefing.invalidate()
       if (input.alsoDeleteCredentials) services.security.purgeAllSecrets()
       services.logger.security(SECURITY_EVENTS.dataPurged, {
         includedCredentials: input.alsoDeleteCredentials,

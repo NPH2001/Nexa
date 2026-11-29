@@ -43,6 +43,30 @@ describe('bảng quyết định hai trục (ADR 0009)', () => {
   }
 })
 
+describe('Microsoft 365 và ServiceDesk Plus (openspec connect-microsoft-365-and-sdp)', () => {
+  const cases: readonly [string, string][] = [
+    ['Hôm nay tôi có cuộc họp nào?', 'm365-read'],
+    ['Tìm mail của anh Nam về hợp đồng', 'm365-read'],
+    ['Đọc tin nhắn Teams mới nhất', 'm365-read'],
+    ['Trả lời email đó giúp tôi', 'm365-full'],
+    ['Gửi mail cho chị Lan', 'm365-full'],
+    ['Liệt kê request SDP đang mở', 'sdp-read'],
+    ['Thêm ghi chú vào yêu cầu hỗ trợ 1234 trên service desk', 'sdp-full'],
+    ['So sánh ticket SDP với mail khách hàng', 'all-read'],
+  ]
+
+  for (const [question, expected] of cases) {
+    it(`"${question}" → ${expected}`, () => {
+      expect(selectPreset(question)).toBe(expected)
+    })
+  }
+
+  it('không nhận "lịch sử" hay "thử" là tín hiệu Microsoft 365', () => {
+    expect(detectSignals('Xem lịch sử thay đổi của issue').m365).toBe(false)
+    expect(detectSignals('Thử lại giúp tôi').m365).toBe(false)
+  })
+})
+
 describe('nhận dạng dấu hiệu', () => {
   it('nhận issue key trên chuỗi gốc dù không có từ khoá Jira nào khác', () => {
     expect(selectPreset('PRJ-1234 sao rồi')).toBe('jira-read')

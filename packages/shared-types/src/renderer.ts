@@ -78,7 +78,11 @@ export type {
   BankExtractedFieldView,
   BriefingGroupName,
   BriefingGroupView,
+  BriefingCaseView,
   BriefingItemView,
+  BriefingItemSourceName,
+  BriefingAgendaEventView,
+  BriefingAttentionItemView,
   BriefingReasonKindName,
   BriefingReasonView,
   BriefingSourceName,
@@ -102,6 +106,7 @@ export type {
   ChatGptReasoningEffort,
   Commitment,
   CommitmentCreator,
+  CommitmentDataScope,
   CommitmentStatus,
   Conversation,
   MemoryFact,
@@ -112,6 +117,8 @@ export type {
   RiskLevel,
   ToolCallRecord,
   ToolPreview,
+  M365State,
+  M365Status,
 } from './domain.js'
 export type { ToolPreset } from './tools.js'
 export type { ChatModelProvider, LlmProvider } from './provider.js'

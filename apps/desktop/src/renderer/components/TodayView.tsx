@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   BriefingItemView,
   CheckInSuggestion,
@@ -13,12 +13,16 @@ import { InlineError, LoadingSkeleton } from './StateBlocks.js'
 import {
   BRIEFING_GROUP_LABELS,
   BRIEFING_GROUP_TONES,
+  attentionKicker,
+  attentionTruncatedNote,
   briefingItemKicker,
+  briefingItemOpenLabel,
+  briefingScopeNote,
   describeBriefingReason,
-  describeBriefingSource,
+  formatAgendaTime,
+  briefingSourceNotices,
   formatBriefingDueDate,
   formatBriefingTimestamp,
-  isBriefingSourceBroken,
 } from './briefing-ui.js'
 
 const SNOOZE_OPTIONS = [
@@ -26,6 +30,9 @@ const SNOOZE_OPTIONS = [
   { value: 1440 as const, label: '1 ngày' },
   { value: 10080 as const, label: '1 tuần' },
 ] as const
+
+/** Khớp `ATTENTION_CACHE_TTL_MS` ở main. */
+const BRIEFING_AUTO_RELOAD_MS = 15 * 60_000
 
 export function greetingForHour(hour: number): string {
   if (hour < 11) return 'Chào buổi sáng'
@@ -56,13 +63,24 @@ function BriefingDueDate(props: { item: BriefingItemView }): React.JSX.Element |
 
 export function TodayView(props: {
   conversations: readonly Conversation[]
+  /** Cờ BA Workbench: tắt thì không có ngữ cảnh/nút mở hồ sơ. */
+  baEnabled: boolean
+  /** Vị trí cuộn cần phục hồi khi quay lại từ hồ sơ/cam kết. */
+  restoreScrollTop: number | null
   onOpenConversation: (id: string) => void
   onCreateConversation: () => void
   onOpenGoals: () => void
+  /** Mở đúng cam kết; `scrollTop` để quay lại đúng chỗ. */
+  onOpenCommitment: (commitmentId: string, scrollTop: number) => void
+  onOpenCase: (caseId: string, scrollTop: number) => void
   onOpenSettings: () => void
   onError: (error: unknown, fallback: string) => void
 }): React.JSX.Element {
-  const { onError } = props
+  const { onError, baEnabled, restoreScrollTop } = props
+  const rootRef = useRef<HTMLElement | null>(null)
+  const restoredRef = useRef(false)
+  // Response của lần tải bản tin cũ không được ghi đè lần tải mới hơn (D5).
+  const briefingSeq = useRef(0)
   const [memories, setMemories] = useState<MemoryFact[]>([])
   const [commitments, setCommitments] = useState<Commitment[]>([])
   const [overviewLoading, setOverviewLoading] = useState(true)
@@ -118,27 +136,52 @@ export function TodayView(props: {
    */
   const loadBriefing = useCallback(
     async (refresh = false): Promise<void> => {
+      const seq = ++briefingSeq.current
       if (refresh) setBriefingRefreshing(true)
       else setBriefingLoading(true)
       setBriefingFailed(false)
       try {
-        setBriefing(refresh ? await api.briefing.refresh() : await api.briefing.get())
+        const next = refresh ? await api.briefing.refresh() : await api.briefing.get()
+        if (seq === briefingSeq.current) setBriefing(next)
       } catch (error) {
+        if (seq !== briefingSeq.current) return
         setBriefingFailed(true)
         onError(error, 'Không dựng được bản tin hôm nay.')
       } finally {
-        setBriefingLoading(false)
-        setBriefingRefreshing(false)
+        if (seq === briefingSeq.current) {
+          setBriefingLoading(false)
+          setBriefingRefreshing(false)
+        }
       }
     },
     [onError],
   )
 
+  // `baEnabled` đổi thì dựng lại: main thêm/bỏ ngữ cảnh hồ sơ theo cờ mới.
   useEffect(() => {
     void loadOverview()
     void loadCheckIns()
     void loadBriefing()
-  }, [loadBriefing, loadCheckIns, loadOverview])
+  }, [loadBriefing, loadCheckIns, loadOverview, baEnabled])
+
+  // Mail/Teams trong cache của main chỉ sống 15 phút; tự hỏi lại để Hôm nay đang mở không cũ đi.
+  // Đây là `get`, không phải `refresh`: các nguồn khác vẫn trả từ cache, không tốn lời gọi mạng.
+  useEffect(() => {
+    const timer = setInterval(() => void loadBriefing(), BRIEFING_AUTO_RELOAD_MS)
+    return () => clearInterval(timer)
+  }, [loadBriefing])
+
+  // Phục hồi vị trí cuộn MỘT LẦN, sau khi bản tin đã có chiều cao thật.
+  useEffect(() => {
+    if (restoredRef.current || restoreScrollTop === null || briefingLoading) return
+    restoredRef.current = true
+    if (rootRef.current !== null) rootRef.current.scrollTop = restoreScrollTop
+  }, [briefingLoading, restoreScrollTop])
+
+  const scrollTop = (): number => rootRef.current?.scrollTop ?? 0
+  const caseIdByCommitment = new Map(
+    commitments.map((commitment) => [commitment.id, commitment.caseId]),
+  )
 
   useEffect(() => events.onCheckInsChanged(() => void loadCheckIns()), [loadCheckIns])
 
@@ -190,7 +233,7 @@ export function TodayView(props: {
   }
 
   return (
-    <section className="today" aria-labelledby="today-title">
+    <section ref={rootRef} className="today" aria-labelledby="today-title">
       <header className="today-hero">
         <div>
           <p className="today-eyebrow">{greetingForHour(new Date().getHours())}</p>
@@ -227,12 +270,9 @@ export function TodayView(props: {
           </div>
         </div>
 
-        {/* Phạm vi nguồn nói thẳng: Nexa chưa có connector lịch nào được duyệt, và im lặng ở
-            đây sẽ khiến người dùng tưởng bản tin đã bao gồm lịch họp trong ngày. */}
-        <p className="muted small">
-          Tổng hợp từ cam kết trong Nexa và việc được giao trên Redmine. Chưa gồm lịch họp — Nexa chưa
-          kết nối với lịch của bạn.
-        </p>
+        {/* Phạm vi nguồn nói thẳng: im lặng ở đây sẽ khiến người dùng tưởng bản tin đã bao gồm
+            lịch họp trong khi nguồn lịch đang hỏng hoặc chưa kết nối. */}
+        <p className="muted small">{briefingScopeNote(briefing?.sources ?? [])}</p>
 
         {briefingLoading ? (
           <LoadingSkeleton label="Đang dựng bản tin…" rows={4} />
@@ -254,12 +294,10 @@ export function TodayView(props: {
               <p className="today-briefing-summary">{briefing.summary.text}</p>
             )}
 
-            {briefing.sources.filter(isBriefingSourceBroken).map((source) => {
-              const notice = describeBriefingSource(source)
-              if (notice === null) return null
+            {briefingSourceNotices(briefing.sources).map(({ key, source, status, notice }) => {
               return (
                 <div
-                  key={source.source}
+                  key={key}
                   className={`today-briefing-notice notice-${notice.tone}`}
                   role={notice.tone === 'warning' ? 'alert' : undefined}
                 >
@@ -274,14 +312,87 @@ export function TodayView(props: {
                       Thử lại
                     </button>
                   )}
-                  {source.status === 'not_configured' && source.source === 'redmine' && (
+                  {status === 'not_configured' && source === 'redmine' && (
                     <button type="button" className="link" onClick={props.onOpenSettings}>
                       Kết nối Redmine
                     </button>
                   )}
+                  {(status === 'not_configured' || status === 'unauthenticated') &&
+                    source !== 'redmine' &&
+                    source !== 'commitment' && (
+                      <button type="button" className="link" onClick={props.onOpenSettings}>
+                        Mở Cài đặt kết nối
+                      </button>
+                    )}
                 </div>
               )
             })}
+
+            {briefing.agenda.length > 0 && (
+              <div className="today-briefing-group">
+                <div className="today-briefing-group-head">
+                  <h3>Lịch họp hôm nay</h3>
+                  <span className="today-count">{String(briefing.agenda.length)}</span>
+                </div>
+                <ul className="today-briefing-list" aria-label="Lịch họp hôm nay">
+                  {briefing.agenda.map((event) => (
+                    <li key={event.id} className="today-briefing-item">
+                      <span className="today-briefing-copy">
+                        <span className="muted small">{formatAgendaTime(event)}</span>
+                        <strong>{event.subject}</strong>
+                        {event.location !== null && (
+                          <span className="muted small">{event.location}</span>
+                        )}
+                      </span>
+                      {event.online && (
+                        <span className="today-briefing-meta">
+                          <span className="tag">Teams</span>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {briefing.attention.length > 0 && (
+              <div className="today-briefing-group">
+                <div className="today-briefing-group-head">
+                  <h3>Cần chú ý</h3>
+                  <span className="today-count">{String(briefing.attention.length)}</span>
+                </div>
+                <ul className="today-briefing-list" aria-label="Mail và chat cần chú ý">
+                  {briefing.attention.map((item) => (
+                    <li key={item.id} className="today-briefing-item">
+                      <span className="today-briefing-copy">
+                        <span className="muted small">{attentionKicker(item)}</span>
+                        <strong>{item.title}</strong>
+                      </span>
+                      <span className="today-briefing-meta">
+                        {item.at !== null && (
+                          <span className="muted small">{formatBriefingTimestamp(item.at)}</span>
+                        )}
+                        {item.url !== null && (
+                          <a className="link" href={item.url} target="_blank" rel="noreferrer">
+                            {item.source === 'mail' ? 'Mở trong Outlook' : 'Mở trong Teams'}
+                          </a>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                {(['mail', 'teams'] as const).map((name) => {
+                  const note = attentionTruncatedNote(
+                    briefing.sources.find((s) => s.source === name),
+                  )
+                  return note === null ? null : (
+                    <p key={name} className="muted small">
+                      {note}
+                    </p>
+                  )
+                })}
+              </div>
+            )}
 
             {briefing.totalItems === 0 ? (
               <div className="today-empty">
@@ -319,10 +430,26 @@ export function TodayView(props: {
                               {describeBriefingReason(item.reason)}
                             </span>
                             <BriefingDueDate item={item} />
-                            {item.source === 'commitment' ? (
-                              <button type="button" className="link" onClick={props.onOpenGoals}>
-                                Mở cam kết
-                              </button>
+                            {item.source === 'commitment' && item.commitmentId !== null ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="link"
+                                  onClick={() =>
+                                    props.onOpenCommitment(item.commitmentId as string, scrollTop())
+                                  }
+                                >
+                                  Mở cam kết
+                                </button>
+                                {baEnabled && item.case !== null && (
+                                  <BriefingCaseLink
+                                    item={item}
+                                    retrying={briefingRefreshing}
+                                    onOpen={(caseId) => props.onOpenCase(caseId, scrollTop())}
+                                    onRetry={() => void loadBriefing()}
+                                  />
+                                )}
+                              </>
                             ) : (
                               item.url !== null && (
                                 <a
@@ -331,7 +458,7 @@ export function TodayView(props: {
                                   target="_blank"
                                   rel="noreferrer"
                                 >
-                                  Mở trên Redmine
+                                  {briefingItemOpenLabel(item)}
                                 </a>
                               )
                             )}
@@ -457,6 +584,9 @@ export function TodayView(props: {
             <ul className="today-checkins" aria-label="Check-in cần chú ý">
               {pendingCheckIns.map((suggestion) => {
                 const busy = busyCheckInId === suggestion.id
+                const linkedCaseId = baEnabled
+                  ? (caseIdByCommitment.get(suggestion.commitmentId) ?? null)
+                  : null
                 const selectedSnooze = snoozeMinutesById[suggestion.id] ?? 60
                 return (
                   <li key={suggestion.id} className="today-checkin-item">
@@ -514,6 +644,17 @@ export function TodayView(props: {
                         </button>
                       </div>
                       <div className="today-inline-actions">
+                        {linkedCaseId !== null && (
+                          // Chỉ điều hướng: không phản hồi check-in, không đổi cam kết.
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={busy}
+                            onClick={() => props.onOpenCase(linkedCaseId, scrollTop())}
+                          >
+                            Mở hồ sơ liên quan
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn"
@@ -564,7 +705,11 @@ export function TodayView(props: {
                 const attention = getCommitmentAttention(goal)
                 return (
                   <li key={goal.id}>
-                    <button type="button" className="today-goal-row" onClick={props.onOpenGoals}>
+                    <button
+                      type="button"
+                      className="today-goal-row"
+                      onClick={() => props.onOpenCommitment(goal.id, scrollTop())}
+                    >
                       <span>
                         <strong>{goal.title}</strong>
                         <span className="muted small">
@@ -616,6 +761,34 @@ export function TodayView(props: {
         </section>
       </div>
     </section>
+  )
+}
+
+/**
+ * Ngữ cảnh hồ sơ của một mục cam kết. Lỗi metadata KHÔNG phải "đã xoá": nói rõ và cho thử lại.
+ */
+function BriefingCaseLink(props: {
+  item: BriefingItemView
+  retrying: boolean
+  onOpen: (caseId: string) => void
+  onRetry: () => void
+}): React.JSX.Element | null {
+  const linked = props.item.case
+  if (linked === null) return null
+  if (linked.status === 'unavailable') {
+    return (
+      <span className="muted small">
+        Chưa tải được ngữ cảnh hồ sơ.{' '}
+        <button type="button" className="link" disabled={props.retrying} onClick={props.onRetry}>
+          Thử lại
+        </button>
+      </span>
+    )
+  }
+  return (
+    <button type="button" className="link" onClick={() => props.onOpen(linked.id)}>
+      Mở hồ sơ “{linked.title}”
+    </button>
   )
 }
 

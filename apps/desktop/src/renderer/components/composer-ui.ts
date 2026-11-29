@@ -24,7 +24,8 @@ export interface SendState {
 export function sendBlockedReason(state: SendState): string | null {
   if (state.busy) return 'Nexa đang xử lý câu trước. Chờ một chút rồi gửi tiếp.'
   if (state.modelMissing) return 'Chọn một model ở đầu cuộc trò chuyện để gửi.'
-  if (state.documentBlocked) return 'Model này không được nhận tài liệu đính kèm. Gỡ tài liệu hoặc đổi model.'
+  if (state.documentBlocked)
+    return 'Model này không được nhận tài liệu đính kèm. Gỡ tài liệu hoặc đổi model.'
   if (state.imageBlocked) return 'Model này không đọc được ảnh. Gỡ ảnh hoặc đổi model.'
   if (state.draft.trim() === '') return 'Nhập nội dung câu hỏi để gửi.'
   return null

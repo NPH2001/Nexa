@@ -95,6 +95,25 @@ export const featureFlagsSchema = z.object({
    * khác sửa trong lúc chờ xác nhận sẽ bị XWiki từ chối thay vì ghi đè lặng lẽ.
    */
   xwikiWrite: z.boolean().default(true),
+  /** Outlook READ: tìm/đọc mail, liệt kê lịch (openspec `connect-microsoft-365-and-sdp`). */
+  outlookRead: z.boolean().default(true),
+  /**
+   * Outlook WRITE_HIGH: gửi mail mới, trả lời mail.
+   *
+   * Mặc định TẮT — sai lệch có chủ ý so với G1: đây là kênh nói THAY người dùng với đồng nghiệp và
+   * khách hàng, gửi rồi không thu hồi được. Xem câu hỏi mở Q1 của change.
+   */
+  outlookSend: z.boolean().default(false),
+  /** Teams READ: danh sách chat 1-1/nhóm và tin nhắn của một chat. Không có channel. */
+  teamsRead: z.boolean().default(true),
+  /** Teams WRITE_HIGH: gửi text vào một chat đã có. Mặc định TẮT, cùng lý do `outlookSend`. */
+  teamsSend: z.boolean().default(false),
+  /** ServiceDesk Plus READ: tìm/đọc request và ghi chú. */
+  sdpRead: z.boolean().default(true),
+  /** ServiceDesk Plus WRITE_LOW: thêm ghi chú vào request. Mặc định BẬT, thống nhất với G1. */
+  sdpWrite: z.boolean().default(true),
+  /** ServiceDesk Plus WRITE_HIGH: đổi status/priority/technician của request đã có. */
+  sdpUpdate: z.boolean().default(true),
   /** §22.2 A8: mặc định tắt, để IT phân phối tập trung. */
   autoUpdate: z.boolean().default(false),
   /** §8.3: có lưu text đã trích xuất từ file vào DB (đã mã hoá) hay không. */
@@ -300,6 +319,17 @@ export const orgPolicySchema = z.object({
   updateManifestUrl: z.string().url().optional(),
   /** Trần retention do tổ chức áp; cấu hình người dùng không được vượt. */
   maxHistoryRetentionDays: z.number().int().min(0).optional(),
+  /**
+   * App registration Entra của tổ chức cho Microsoft 365 (openspec `connect-microsoft-365-and-sdp`,
+   * D2). Cấu hình của tổ chức, không phải của từng người: người dùng không nhập hay sửa được. Thiếu
+   * thì mục Microsoft 365 hiện "cần IT cấu hình".
+   */
+  microsoft365: z
+    .object({
+      clientId: z.string().uuid(),
+      tenantId: z.string().uuid(),
+    })
+    .optional(),
 })
 export type OrgPolicy = z.infer<typeof orgPolicySchema>
 

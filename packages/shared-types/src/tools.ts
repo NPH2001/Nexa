@@ -120,8 +120,9 @@ export function isWriteRisk(level: RiskLevel): boolean {
  * Vì sao là một danh sách ĐÓNG và không phải "chọn đúng tool liên quan tới câu hỏi này":
  * khối `tools` nằm ở đầu request, nên nó là prefix của prompt. Một tập tool khác nhau cho mỗi
  * câu hỏi nghĩa là một prefix mới mỗi lần ⇒ prompt cache luôn miss, và việc lọc có thể thành
- * LỖ RÒNG so với gửi cả 98 tool nhưng cache được. Mười preset = mười prefix khả dĩ, biết trước
- * (sáu preset gốc của ADR 0009, cộng bốn preset Redmine/XWiki — ADR 0010).
+ * LỖ RÒNG so với gửi cả 98 tool nhưng cache được. Mười bốn preset = mười bốn prefix khả dĩ, biết
+ * trước (sáu preset gốc của ADR 0009, bốn preset Redmine/XWiki — ADR 0010, bốn preset Microsoft
+ * 365/ServiceDesk Plus — ADR 0012).
  *
  * ĐỪNG biến cái này thành động. Xem `docs/architecture/adr/0009-tool-preset-scoping.md`.
  */
@@ -134,6 +135,10 @@ export type ToolPreset =
   | 'redmine-full'
   | 'xwiki-read'
   | 'xwiki-full'
+  | 'm365-read'
+  | 'm365-full'
+  | 'sdp-read'
+  | 'sdp-full'
   | 'all-read'
   | 'all'
 
@@ -152,6 +157,10 @@ const REDMINE_READ_FLAGS = ['redmineRead'] as const
 const REDMINE_WRITE_FLAGS = ['redmineWrite', 'redmineUpdate'] as const
 const XWIKI_READ_FLAGS = ['xwikiRead'] as const
 const XWIKI_WRITE_FLAGS = ['xwikiWrite'] as const
+const M365_READ_FLAGS = ['outlookRead', 'teamsRead'] as const
+const M365_WRITE_FLAGS = ['outlookSend', 'teamsSend'] as const
+const SDP_READ_FLAGS = ['sdpRead'] as const
+const SDP_WRITE_FLAGS = ['sdpWrite', 'sdpUpdate'] as const
 
 /**
  * Preset → tập feature flag của nó. Preset là HỢP của các nhóm cờ đã có, không phải một trục
@@ -170,11 +179,17 @@ export const TOOL_PRESET_FLAGS: Readonly<Record<ToolPreset, readonly (keyof Feat
   'redmine-full': [...REDMINE_READ_FLAGS, ...REDMINE_WRITE_FLAGS],
   'xwiki-read': XWIKI_READ_FLAGS,
   'xwiki-full': [...XWIKI_READ_FLAGS, ...XWIKI_WRITE_FLAGS],
+  'm365-read': M365_READ_FLAGS,
+  'm365-full': [...M365_READ_FLAGS, ...M365_WRITE_FLAGS],
+  'sdp-read': SDP_READ_FLAGS,
+  'sdp-full': [...SDP_READ_FLAGS, ...SDP_WRITE_FLAGS],
   'all-read': [
     ...JIRA_READ_FLAGS,
     ...CONFLUENCE_READ_FLAGS,
     ...REDMINE_READ_FLAGS,
     ...XWIKI_READ_FLAGS,
+    ...M365_READ_FLAGS,
+    ...SDP_READ_FLAGS,
   ],
   all: [
     ...JIRA_READ_FLAGS,
@@ -185,6 +200,10 @@ export const TOOL_PRESET_FLAGS: Readonly<Record<ToolPreset, readonly (keyof Feat
     ...REDMINE_WRITE_FLAGS,
     ...XWIKI_READ_FLAGS,
     ...XWIKI_WRITE_FLAGS,
+    ...M365_READ_FLAGS,
+    ...M365_WRITE_FLAGS,
+    ...SDP_READ_FLAGS,
+    ...SDP_WRITE_FLAGS,
   ],
 }
 

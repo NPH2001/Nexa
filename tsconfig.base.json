@@ -33,6 +33,8 @@
       "@nexa/mcp-client": ["packages/mcp-client/src/index.ts"],
       "@nexa/atlassian-mcp-manager": ["packages/atlassian-mcp-manager/src/index.ts"],
       "@nexa/work-mcp-servers": ["packages/work-mcp-servers/src/index.ts"],
+      "@nexa/servicedesk-plus": ["packages/servicedesk-plus/src/index.ts"],
+      "@nexa/microsoft-graph": ["packages/microsoft-graph/src/index.ts"],
       "@nexa/connection-config": ["packages/connection-config/src/index.ts"],
       "@nexa/document-processor": ["packages/document-processor/src/index.ts"],
       "@nexa/document-checklist": ["packages/document-checklist/src/index.ts"],

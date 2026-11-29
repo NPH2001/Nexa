@@ -3,6 +3,7 @@ import {
   EXPAND_TOOLS_TOOL_NAME,
   formatNexaErrorMessage,
   isExternalProvider,
+  isTargetSystemAllowedForProvider,
   NexaError,
   TOOL_PRESET_FLAGS,
   type ApprovalStatus,
@@ -219,13 +220,12 @@ export class AgentRuntime {
     const budget: ContextBudget = { contextWindowTokens: input.contextWindowTokens }
     const memoryFacts = selectMemoryForProvider(input.memoryFacts ?? [], input.modelProvider)
     const baKnowledge = selectBaKnowledgeForProvider(input.baKnowledge ?? [], input.modelProvider)
+    const commitments = selectCommitmentsForProvider(input.commitments ?? [], input.modelProvider)
     const context = buildContext({
       history: input.history,
       ...(input.documents !== undefined ? { documents: input.documents } : {}),
       ...(memoryFacts.length > 0 ? { memoryFacts } : {}),
-      ...(input.commitments !== undefined && input.commitments.length > 0
-        ? { commitments: input.commitments }
-        : {}),
+      ...(commitments.length > 0 ? { commitments } : {}),
       ...(baKnowledge.length > 0 ? { baKnowledge } : {}),
       ...(input.agentInstructions !== undefined
         ? { agentInstructions: input.agentInstructions }
@@ -283,10 +283,12 @@ export class AgentRuntime {
     // và đích của đường mở rộng đều bị kẹp vào đó — đây là chỗ duy nhất agent giới hạn tool.
     const ceiling: ToolPreset = input.toolCeiling ?? 'all'
     let preset: ToolPreset = clampPreset(
-      scoping ? selectPresetForHistory(input.history, this.availableSystems()) : 'all',
+      scoping
+        ? selectPresetForHistory(input.history, this.availableSystems(input.modelProvider))
+        : 'all',
       ceiling,
     )
-    let tools = this.buildToolSpecs(preset, scoping && preset !== ceiling)
+    let tools = this.buildToolSpecs(preset, scoping && preset !== ceiling, input.modelProvider)
     this.log.info('tool-preset', {
       requestId: input.requestId,
       preset,
@@ -364,10 +366,12 @@ export class AgentRuntime {
           // Lời gọi này không phải thao tác lên hệ thống đích mà lên chính request: không
           // preview, không xác nhận, không operation_id, không ghi ToolCallSink, và không
           // chiếm hạn mức một-write-mỗi-lượt (vì `continue` bỏ qua toàn bộ đường write).
-          messages.push(toolResultMessage(call.id, this.buildCatalogListing(ceiling)))
+          messages.push(
+            toolResultMessage(call.id, this.buildCatalogListing(ceiling, input.modelProvider)),
+          )
           if (preset !== ceiling) {
             preset = ceiling
-            tools = this.buildToolSpecs(ceiling, false)
+            tools = this.buildToolSpecs(ceiling, false, input.modelProvider)
             this.log.info('tool-preset', {
               requestId: input.requestId,
               preset,
@@ -544,6 +548,23 @@ export class AgentRuntime {
       return {
         resultForModel:
           'Lỗi: agent này không được phép dùng công cụ đó. Hãy dùng công cụ khác trong phạm vi hoặc nói rõ với người dùng.',
+        wasWrite: false,
+        fatal: false,
+      }
+    }
+
+    // Nội dung mail/chat/ticket chỉ tới provider nội bộ (D9). Cùng lý do với chốt trần ở trên: khối
+    // `tools` đã lọc, nhưng model vẫn có thể đoán tên.
+    if (!isTargetSystemAllowedForProvider(definition.targetSystem, input.modelProvider)) {
+      this.log.tool('tool-rejected', {
+        toolName: call.function.name,
+        phase: 'failed',
+        requestId: input.requestId,
+        errorCode: ERROR_CODES.TOOL_NOT_ALLOWED,
+      })
+      return {
+        resultForModel:
+          'Lỗi: dữ liệu của hệ thống này chỉ được xử lý bằng model nội bộ của tổ chức. Hãy nói rõ với người dùng và đề nghị chuyển sang model nội bộ.',
         wasWrite: false,
         fatal: false,
       }
@@ -995,10 +1016,21 @@ export class AgentRuntime {
    * Hệ thống đang có tool khả dụng (ADR 0010) — để bộ chọn preset biết "task" là Jira hay Redmine.
    * Tool cục bộ không tính: chúng đứng ngoài preset.
    */
-  private availableSystems(): McpTargetSystem[] {
+  private availableSystems(provider: LlmProvider): McpTargetSystem[] {
+    return [...new Set(this.toolsForProvider(provider).map((d) => d.targetSystem))]
+  }
+
+  /**
+   * Tool MCP khả dụng VÀ được phép với provider của lượt này (openspec
+   * `connect-microsoft-365-and-sdp`, D9). Mọi đường liệt kê tool đi qua đây; đường chạy có chốt
+   * riêng trong `executeToolCall`, vì model vẫn có thể đoán tên một tool ngoài khối `tools`.
+   */
+  private toolsForProvider(provider: LlmProvider): ToolDefinition[] {
     const mcp = this.deps.mcp
     if (mcp === null || !mcp.isReady) return []
-    return [...new Set(mcp.availableTools().map((d) => d.targetSystem))]
+    return mcp
+      .availableTools()
+      .filter((d) => isTargetSystemAllowedForProvider(d.targetSystem, provider))
   }
 
   /** Danh sách tool gửi cho model — chỉ những tool thực sự khả dụng lúc này (§10.1). */
@@ -1013,25 +1045,23 @@ export class AgentRuntime {
    * registry vốn đã ổn định, nhưng đó là hệ quả tình cờ của thứ tự bốn hàm `build*Tools()` —
    * sort tường minh biến nó thành thứ được test khẳng định. Áp dụng cho cả nhánh cờ tắt.
    */
-  private buildToolSpecs(preset: ToolPreset, includeExpandTool: boolean): ChatToolSpec[] {
-    const mcp = this.deps.mcp
-    const mcpReady = mcp !== null && mcp.isReady
-
+  private buildToolSpecs(
+    preset: ToolPreset,
+    includeExpandTool: boolean,
+    provider: LlmProvider,
+  ): ChatToolSpec[] {
     const allowedFlags = new Set<string>(TOOL_PRESET_FLAGS[preset])
-    const specs: ChatToolSpec[] = !mcpReady
-      ? []
-      : mcp
-          .availableTools()
-          .filter((definition) => allowedFlags.has(definition.requiredFeature))
-          .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-          .map((definition) => ({
-            type: 'function' as const,
-            function: {
-              name: definition.name,
-              description: definition.description,
-              parameters: definition.jsonSchema,
-            },
-          }))
+    const specs: ChatToolSpec[] = this.toolsForProvider(provider)
+      .filter((definition) => allowedFlags.has(definition.requiredFeature))
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .map((definition) => ({
+        type: 'function' as const,
+        function: {
+          name: definition.name,
+          description: definition.description,
+          parameters: definition.jsonSchema,
+        },
+      }))
 
     // Không có tool nào thì không có gì để mở rộng — thêm tool meta chỉ gây nhiễu.
     if (includeExpandTool && specs.length > 0) specs.push(EXPAND_TOOLS_SPEC)
@@ -1063,15 +1093,13 @@ export class AgentRuntime {
    * Rút gọn mô tả có chủ ý — mục đích là để model biết tool nào TỒN TẠI; schema đầy đủ đã nằm
    * trong khối `tools` của vòng sau.
    */
-  private buildCatalogListing(ceiling: ToolPreset): string {
-    const mcp = this.deps.mcp
+  private buildCatalogListing(ceiling: ToolPreset, provider: LlmProvider): string {
     // Danh mục "đầy đủ" chỉ gồm tool trong trần: liệt kê tool ngoài trần là mời model gọi thứ
     // agent này không được phép dùng.
     const allowedFlags = new Set<string>(TOOL_PRESET_FLAGS[ceiling])
-    const available =
-      mcp === null || !mcp.isReady
-        ? []
-        : mcp.availableTools().filter((definition) => allowedFlags.has(definition.requiredFeature))
+    const available = this.toolsForProvider(provider).filter((definition) =>
+      allowedFlags.has(definition.requiredFeature),
+    )
     if (available.length === 0) {
       return 'Hiện không có công cụ nào khả dụng. Hãy trả lời bằng thông tin đã có, hoặc nói rõ với người dùng là chưa kết nối được Jira/Confluence.'
     }
@@ -1098,6 +1126,19 @@ export function selectBaKnowledgeForProvider(
   provider: LlmProvider,
 ): readonly BaKnowledgeContextItem[] {
   return isExternalProvider(provider) ? [] : items
+}
+
+/**
+ * Lớp lọc thứ hai cho cam kết, ngay trước khi dựng prompt (openspec
+ * `connect-today-commitments-and-cases`, D2). Host hiện không gửi cam kết nào cho provider
+ * ngoài; dù vậy cam kết `internal_only` (từng gắn hồ sơ) không bao giờ được đi qua ranh giới này.
+ */
+export function selectCommitmentsForProvider(
+  items: readonly CommitmentContextItem[],
+  provider: LlmProvider,
+): readonly CommitmentContextItem[] {
+  if (!isExternalProvider(provider)) return items
+  return items.filter((item) => item.dataScope !== 'internal_only')
 }
 
 export function selectMemoryForProvider(

@@ -27,6 +27,8 @@ describe('commitment migration', () => {
       'created_at',
       'updated_at',
       'created_by',
+      'case_id',
+      'data_scope',
     ])
 
     const indexes = ctx.store.handle.prepare('PRAGMA index_list(commitments)').all()

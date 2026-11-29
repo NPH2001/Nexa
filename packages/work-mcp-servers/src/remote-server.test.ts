@@ -42,15 +42,17 @@ function fakeTransport(opts: {
     },
     listTools: () =>
       Promise.resolve(
-        (opts.tools ?? ['redmine-get_current_user', 'redmine-get_issue', 'redmine-update_issue']).map(
-          (name): McpToolDescriptor => ({ name, inputSchema: { type: 'object' } }),
-        ),
+        (
+          opts.tools ?? ['redmine-get_current_user', 'redmine-get_issue', 'redmine-update_issue']
+        ).map((name): McpToolDescriptor => ({ name, inputSchema: { type: 'object' } })),
       ),
     callTool: (name, args) => {
       calls.push({ name, args })
       return Promise.resolve(
         opts.respond?.(name, args) ?? {
-          content: [{ type: 'text', text: JSON.stringify({ id: 7, login: 'tester', api_key: SECRET_KEY }) }],
+          content: [
+            { type: 'text', text: JSON.stringify({ id: 7, login: 'tester', api_key: SECRET_KEY }) },
+          ],
           isError: false,
         },
       )
@@ -90,11 +92,12 @@ describe('RemoteMcpServer', () => {
     await s.start()
 
     expect(s.isReady).toBe(true)
-    expect(s.availableTools().map((d) => d.name).sort()).toEqual([
-      'redmine_get_current_user',
-      'redmine_get_issue',
-      'redmine_update_issue',
-    ])
+    expect(
+      s
+        .availableTools()
+        .map((d) => d.name)
+        .sort(),
+    ).toEqual(['redmine_get_current_user', 'redmine_get_issue', 'redmine_update_issue'])
     expect(s.actingAccount('redmine')).toBe('tester')
     expect(s.actingAccount('jira')).toBeUndefined()
     expect(s.targetSystemUrl('redmine')).toBe('https://redmine.example.test')
@@ -130,14 +133,22 @@ describe('RemoteMcpServer', () => {
     await expect(s.start()).rejects.toMatchObject({ code: ERROR_CODES.MCP_GATEWAY_AUTH_FAILED })
     expect(s.isReady).toBe(false)
     expect(s.unavailableCode).toBe(ERROR_CODES.MCP_GATEWAY_AUTH_FAILED)
-    expect(statuses.at(-1)).toMatchObject({ state: 'error', errorCode: ERROR_CODES.MCP_GATEWAY_AUTH_FAILED })
+    expect(statuses.at(-1)).toMatchObject({
+      state: 'error',
+      errorCode: ERROR_CODES.MCP_GATEWAY_AUTH_FAILED,
+    })
   })
 
   it('API key Redmine sai ⇒ REDMINE_AUTH_FAILED ngay lúc khởi chạy', async () => {
     const { s } = server(
       fakeTransport({
         respond: () => ({
-          content: [{ type: 'text', text: 'Error executing tool get_current_user: GET /users/current.json: HTTP 401 - Unauthorized' }],
+          content: [
+            {
+              type: 'text',
+              text: 'Error executing tool get_current_user: GET /users/current.json: HTTP 401 - Unauthorized',
+            },
+          ],
           isError: true,
         }),
       }),
@@ -151,7 +162,10 @@ describe('RemoteMcpServer', () => {
       respond: (name) =>
         name === 'redmine-get_current_user'
           ? { content: [{ type: 'text', text: '{"login":"tester"}' }], isError: false }
-          : { content: [{ type: 'text', text: 'GET /issues/5.json: HTTP 403 - forbidden' }], isError: true },
+          : {
+              content: [{ type: 'text', text: 'GET /issues/5.json: HTTP 403 - forbidden' }],
+              isError: true,
+            },
     })
     const { s, sink } = server(t)
     await s.start()

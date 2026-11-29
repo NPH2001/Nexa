@@ -113,6 +113,15 @@ describe('Redactor — theo pattern (secret chưa kịp đăng ký)', () => {
     expect(out['x-mcp-servers']).toBe('redmine')
   })
 
+  it('che header PAT của ServiceDesk Plus theo tên trường', () => {
+    const out = r.redact({
+      authtoken: 'fake-sdp-pat-value-0123',
+      accept: 'application/vnd.manageengine.sdp.v3+json',
+    }) as Record<string, string>
+    expect(out['authtoken']).not.toContain('fake-sdp-pat')
+    expect(out['accept']).toBe('application/vnd.manageengine.sdp.v3+json')
+  })
+
   it('che JWT', () => {
     const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r'
     expect(r.redactString(`token=${jwt}`)).not.toContain('eyJhbGci')

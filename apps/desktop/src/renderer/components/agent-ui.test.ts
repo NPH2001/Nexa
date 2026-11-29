@@ -49,6 +49,10 @@ const EVERY_PRESET: readonly ToolPreset[] = [
   'redmine-full',
   'xwiki-read',
   'xwiki-full',
+  'm365-read',
+  'm365-full',
+  'sdp-read',
+  'sdp-full',
   'all-read',
   'all',
 ]

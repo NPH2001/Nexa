@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { ActivityRepository, CommitmentRepository, ConversationRepository } from '@nexa/local-store'
+import {
+  ActivityRepository,
+  BankChecklistRepository,
+  CommitmentRepository,
+  ConversationRepository,
+} from '@nexa/local-store'
 import type { LocalToolDefinition } from '@nexa/shared-types'
 import { makeTempStore, testLogger, type TempStore } from '../../../../tests/support/factories.js'
 import {
@@ -16,7 +21,7 @@ afterEach(() => {
 
 const NOW = new Date(2026, 8, 2, 10, 0, 0, 0) // thứ 4
 
-function setup(): {
+function setup(opts: { externalProvider?: boolean } = {}): {
   registry: ReturnType<typeof createCommitmentToolRegistry>
   commitments: CommitmentRepository
   activity: ActivityRepository
@@ -35,6 +40,7 @@ function setup(): {
     registry: createCommitmentToolRegistry({
       profileId: store.profileId,
       conversationId: conversation.id,
+      externalProvider: opts.externalProvider ?? false,
       commitments,
       activity,
       logger,
@@ -176,5 +182,52 @@ describe('commitment tools', () => {
       actor: 'agent',
     })
     expect(JSON.stringify(event)).not.toContain('Bí mật nội bộ')
+  })
+})
+
+describe('commitment tools — cam kết internal_only (connect-today-commitments-and-cases)', () => {
+  function seedInternal(store: TempStore, commitments: CommitmentRepository): string {
+    const caseId = new BankChecklistRepository(store.store).create({
+      profileId: store.profileId,
+      title: 'KYC khách A',
+      templateId: 'kyc',
+      templateVersion: '1',
+    }).id
+    const created = commitments.create({
+      profileId: store.profileId,
+      title: 'Đối chiếu thu nhập 85 triệu',
+      nextAction: 'Gọi khách bổ sung sao kê',
+      caseId,
+    })
+    // Gỡ liên kết: nhãn nội bộ vẫn giữ.
+    commitments.update(created.id, { caseId: null })
+    return created.id
+  }
+
+  it('provider ngoài chỉ nhận id, không nhận title/next action; người dùng vẫn thấy đủ', async () => {
+    const { registry, commitments, store } = setup({ externalProvider: true })
+    const id = seedInternal(store, commitments)
+    const update = tool(registry, COMMITMENT_UPDATE_TOOL)
+
+    const result = await update.execute(
+      update.inputSchema.parse({ commitment_id: id, status: 'blocked' }),
+    )
+
+    expect(result.forModel).toContain(`commitment_id=${id}`)
+    expect(result.forModel).not.toContain('85 triệu')
+    expect(result.forModel).not.toContain('sao kê')
+    expect(result.forUser).toContain('85 triệu')
+  })
+
+  it('provider nội bộ vẫn nhận nội dung như trước', async () => {
+    const { registry, commitments, store } = setup({ externalProvider: false })
+    const id = seedInternal(store, commitments)
+    const update = tool(registry, COMMITMENT_UPDATE_TOOL)
+
+    const result = await update.execute(
+      update.inputSchema.parse({ commitment_id: id, status: 'blocked' }),
+    )
+
+    expect(result.forModel).toContain('85 triệu')
   })
 })

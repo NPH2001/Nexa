@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_COMMITMENTS_IN_CONTEXT, buildContext, type CommitmentContextItem } from './index.js'
+import {
+  MAX_COMMITMENTS_IN_CONTEXT,
+  buildContext,
+  selectCommitmentsForProvider,
+  type CommitmentContextItem,
+} from './index.js'
 
 const item = (overrides: Partial<CommitmentContextItem> = {}): CommitmentContextItem => ({
   title: 'Hoàn tất bản thử nghiệm',
@@ -7,7 +12,31 @@ const item = (overrides: Partial<CommitmentContextItem> = {}): CommitmentContext
   status: 'active',
   dueAt: null,
   checkInAt: null,
+  dataScope: 'standard',
   ...overrides,
+})
+
+describe('selectCommitmentsForProvider (connect-today-commitments-and-cases)', () => {
+  const items = [item({ title: 'Thường' }), item({ title: 'Hồ sơ', dataScope: 'internal_only' })]
+
+  it('provider ngoài không bao giờ nhận cam kết internal_only', () => {
+    for (const provider of ['openai'] as const) {
+      expect(selectCommitmentsForProvider(items, provider).map((i) => i.title)).toEqual(['Thường'])
+    }
+  })
+
+  it('provider nội bộ giữ nguyên danh sách', () => {
+    expect(selectCommitmentsForProvider(items, 'litellm')).toEqual(items)
+  })
+
+  it('nhãn dataScope không đi vào prompt', () => {
+    const result = buildContext({
+      history: [{ role: 'user', content: 'x' }],
+      commitments: items,
+      budget: { contextWindowTokens: 16_000 },
+    })
+    expect(JSON.stringify(result.messages)).not.toContain('internal_only')
+  })
 })
 
 describe('commitment context', () => {

@@ -15,6 +15,8 @@ const WORKSPACE_PACKAGES = [
   'mcp-client',
   'atlassian-mcp-manager',
   'work-mcp-servers',
+  'servicedesk-plus',
+  'microsoft-graph',
   'connection-config',
   'daily-briefing',
   'document-checklist',
@@ -57,10 +59,20 @@ export default defineConfig({
     resolve: { alias },
     build: {
       externalizeDeps: {
-        exclude: WORKSPACE_PACKAGES.map((name) => `@nexa/${name}`),
+        // MSAL là JS thuần: bundle vào main để bộ cài không phải mang cây dependency của nó.
+        // Hai module native nó nạp (`keytar`, `@azure/msal-node-runtime`) vẫn để ngoài —
+        // electron-builder chép và unpack chúng (electron-builder.yml).
+        exclude: [
+          ...WORKSPACE_PACKAGES.map((name) => `@nexa/${name}`),
+          '@azure/msal-node',
+          '@azure/msal-node-extensions',
+        ],
       },
       outDir: resolve(__dirname, 'out/main'),
       rollupOptions: {
+        // Dependency bắc cầu có file native: externalizeDeps chỉ thấy dependency trực tiếp, nên
+        // phải khai tay — bundle chúng sẽ trỏ đường dẫn binary vào thư mục out/.
+        external: ['keytar', '@azure/msal-node-runtime'],
         input: {
           index: resolve(__dirname, 'src/main/index.ts'),
           // Worker trích xuất tài liệu là entry riêng (§14.1) — WorkerThreadRunner nạp file này.

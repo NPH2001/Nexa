@@ -76,6 +76,29 @@ export function DataPanel(props: {
       label: 'Tạo/sửa/ghi đè trang XWiki',
       note: 'Rủi ro cao — có kiểm tra phiên bản trang, luôn cần bạn xác nhận',
     },
+    { key: 'outlookRead', label: 'Đọc Outlook', note: 'Mail và lịch — chỉ gửi tới model nội bộ' },
+    {
+      key: 'outlookSend',
+      label: 'Gửi/trả lời mail Outlook',
+      note: 'Rủi ro cao — đến tay người nhận ngay, không thu hồi được; luôn cần bạn xác nhận',
+    },
+    {
+      key: 'teamsRead',
+      label: 'Đọc chat Teams',
+      note: 'Chat 1-1 và nhóm — chỉ gửi tới model nội bộ',
+    },
+    {
+      key: 'teamsSend',
+      label: 'Nhắn tin Teams',
+      note: 'Rủi ro cao — mọi thành viên chat thấy ngay; luôn cần bạn xác nhận',
+    },
+    { key: 'sdpRead', label: 'Đọc ServiceDesk Plus', note: 'Request và ghi chú' },
+    { key: 'sdpWrite', label: 'Ghi chú ServiceDesk Plus', note: 'Luôn cần bạn xác nhận' },
+    {
+      key: 'sdpUpdate',
+      label: 'Cập nhật request ServiceDesk Plus',
+      note: 'Rủi ro cao — đổi trạng thái, ưu tiên, người xử lý; luôn cần bạn xác nhận',
+    },
     { key: 'storeExtractedText', label: 'Lưu nội dung trích xuất từ file (đã mã hoá)' },
     { key: 'storeHistory', label: 'Lưu lịch sử hội thoại' },
   ]

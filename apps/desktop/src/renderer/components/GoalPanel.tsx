@@ -7,63 +7,56 @@ import type {
 } from '@nexa/shared-types/renderer'
 import { api } from '../bridge.js'
 import { commitThenRefresh } from '../committed-mutation.js'
+import { CommitmentEditor, type CaseOption } from './CommitmentEditor.js'
 import { DestructiveActionDialog } from './DestructiveActionDialog.js'
 import { EmptyState, InlineError, LoadingSkeleton } from './StateBlocks.js'
 import type { Toast } from './Toasts.js'
 import {
-  dateTimeLocalToIso,
+  COMMITMENT_STATUS_LABELS,
+  draftFromCommitment,
+  draftToPayload,
+  emptyCommitmentDraft,
   formatCommitmentDate,
   getCommitmentAttention,
-  toDateTimeLocalValue,
+  type CommitmentDraft,
 } from './commitment-ui.js'
-
-interface CommitmentDraft {
-  readonly title: string
-  readonly nextAction: string
-  readonly status: CommitmentStatus
-  readonly dueAt: string
-  readonly checkInAt: string
-  readonly sourceConversationId: string
-}
-
-const STATUS_LABELS: Record<CommitmentStatus, string> = {
-  active: 'Đang thực hiện',
-  blocked: 'Đang bị chặn',
-  paused: 'Tạm dừng',
-  completed: 'Hoàn thành',
-}
-
-const emptyDraft = (): CommitmentDraft => ({
-  title: '',
-  nextAction: '',
-  status: 'active',
-  dueAt: '',
-  checkInAt: '',
-  sourceConversationId: '',
-})
 
 export function GoalPanel(props: {
   conversations: readonly Conversation[]
+  /** Cờ BA Workbench: tắt thì không có metadata/nút mở hồ sơ (D6). */
+  baEnabled: boolean
+  /** Mở từ Hôm nay: cuộn tới đúng cam kết này. */
+  focusCommitmentId: string | null
   onOpenConversation: (id: string) => void
+  onOpenCase: (caseId: string) => void
+  /** Đường quay lại nơi đã mở Mục tiêu, nếu có. */
+  onBack: (() => void) | null
   onError: (error: unknown, fallback: string) => void
   onToast: (toast: Omit<Toast, 'id'>) => void
 }): React.JSX.Element {
-  const { onError } = props
+  const { onError, baEnabled } = props
   const [commitments, setCommitments] = useState<Commitment[]>([])
+  const [cases, setCases] = useState<CaseOption[] | null>(null)
   const [checkIns, setCheckIns] = useState<CheckInSuggestion[]>([])
-  const [draft, setDraft] = useState<CommitmentDraft>(() => emptyDraft())
+  const [draft, setDraft] = useState<CommitmentDraft>(() => emptyCommitmentDraft())
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingCaseId, setEditingCaseId] = useState<string | null>(null)
+  const [editorKey, setEditorKey] = useState(0)
   const [deleteTarget, setDeleteTarget] = useState<Commitment | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
-  const [titleTouched, setTitleTouched] = useState(false)
   const titleRef = useRef<HTMLInputElement | null>(null)
 
   const activeCommitments = commitments.filter((item) => item.status !== 'completed')
   const completedCommitments = commitments.filter((item) => item.status === 'completed')
   const conversationMap = new Map(props.conversations.map((item) => [item.id, item]))
-  const validationMessage = validateDraft(draft)
+  const caseTitles = new Map((cases ?? []).map((item) => [item.id, item.title]))
+  const focusMissing =
+    props.focusCommitmentId !== null &&
+    !loading &&
+    !loadError &&
+    !commitments.some((item) => item.id === props.focusCommitmentId)
   const mutedCommitmentIds = new Set(
     checkIns.filter((item) => item.state === 'muted').map((item) => item.commitmentId),
   )
@@ -78,6 +71,33 @@ export function GoalPanel(props: {
     setLoadError(false)
   }, [])
 
+  // Danh sách hồ sơ chỉ để hiện tên và chọn liên kết; lỗi ở đây không chặn quản lý cam kết.
+  useEffect(() => {
+    if (!baEnabled) {
+      setCases(null)
+      return
+    }
+    let current = true
+    api.ba.checklists
+      .list()
+      .then((items) => {
+        if (current) setCases(items.map((item) => ({ id: item.id, title: item.title })))
+      })
+      .catch(() => {
+        if (current) setCases(null)
+      })
+    return () => {
+      current = false
+    }
+  }, [baEnabled])
+
+  useEffect(() => {
+    if (props.focusCommitmentId === null || loading) return
+    document
+      .getElementById(`commitment-${props.focusCommitmentId}`)
+      ?.scrollIntoView({ block: 'center' })
+  }, [loading, props.focusCommitmentId])
+
   const reload = useCallback(async (): Promise<void> => {
     try {
       await refreshCommitments()
@@ -90,44 +110,32 @@ export function GoalPanel(props: {
     }
   }, [onError, refreshCommitments])
 
+  // `baEnabled` đổi thì đọc lại: main đã bỏ/trả lại liên kết hồ sơ theo cờ mới.
   useEffect(() => {
     void reload().catch(() => undefined)
-  }, [reload])
+  }, [reload, baEnabled])
 
   useEffect(() => {
     if (editingId !== null) titleRef.current?.focus()
   }, [editingId])
 
   const resetForm = (): void => {
-    setDraft(emptyDraft())
+    setDraft(emptyCommitmentDraft())
     setEditingId(null)
-    setTitleTouched(false)
+    setEditingCaseId(null)
+    setEditorKey((key) => key + 1)
   }
 
   const startEditing = (commitment: Commitment): void => {
     setEditingId(commitment.id)
-    setTitleTouched(false)
-    setDraft({
-      title: commitment.title,
-      nextAction: commitment.nextAction ?? '',
-      status: commitment.status,
-      dueAt: toDateTimeLocalValue(commitment.dueAt),
-      checkInAt: toDateTimeLocalValue(commitment.checkInAt),
-      sourceConversationId: commitment.sourceConversationId ?? '',
-    })
+    setEditingCaseId(commitment.caseId)
+    setEditorKey((key) => key + 1)
+    setDraft(draftFromCommitment(commitment))
   }
 
   const submit = (): void => {
-    if (validationMessage !== null || busyAction !== null) return
-    const payload = {
-      title: draft.title.trim(),
-      nextAction: draft.nextAction.trim() === '' ? null : draft.nextAction.trim(),
-      status: draft.status,
-      dueAt: dateTimeLocalToIso(draft.dueAt),
-      checkInAt: dateTimeLocalToIso(draft.checkInAt),
-      sourceConversationId:
-        draft.sourceConversationId.trim() === '' ? null : draft.sourceConversationId,
-    } as const
+    if (busyAction !== null) return
+    const payload = draftToPayload(draft, editingId === null ? undefined : editingCaseId)
 
     void (async () => {
       const targetId = editingId
@@ -254,7 +262,8 @@ export function GoalPanel(props: {
           <p className="today-eyebrow">Continuity có chủ đích</p>
           <h1>Mục tiêu &amp; cam kết</h1>
           <p className="muted">
-            Nexa chỉ theo dõi những cam kết bạn tự tạo. Trò chuyện và ghi nhớ không tự biến thành nghĩa vụ.
+            Nexa chỉ theo dõi những cam kết bạn tự tạo. Trò chuyện và ghi nhớ không tự biến thành
+            nghĩa vụ.
           </p>
         </div>
         <div className="goal-stats" aria-label="Thống kê cam kết">
@@ -263,134 +272,46 @@ export function GoalPanel(props: {
         </div>
       </header>
 
+      {props.onBack !== null && (
+        <div className="nav-back">
+          <button type="button" className="link" onClick={props.onBack}>
+            ← Quay lại Hôm nay
+          </button>
+        </div>
+      )}
+
+      {focusMissing && (
+        <section className="panel" role="alert">
+          <strong>Cam kết này không còn khả dụng.</strong>
+          <p className="muted small">
+            Nó có thể đã bị xoá. Nexa không mở một cam kết khác thay thế.
+          </p>
+          {props.onBack !== null && (
+            <button type="button" className="btn" onClick={props.onBack}>
+              Quay lại Hôm nay
+            </button>
+          )}
+        </section>
+      )}
+
       <section className="panel goal-editor" aria-labelledby="goal-editor-title">
         <h2 id="goal-editor-title">{editingId === null ? 'Tạo cam kết mới' : 'Sửa cam kết'}</h2>
-        <div className="goal-form">
-          <label className="field goal-form-full">
-            <span>Kết quả muốn đạt ({String(draft.title.length)}/200)</span>
-            <input
-              ref={titleRef}
-              className="input"
-              maxLength={200}
-              value={draft.title}
-              placeholder="Ví dụ: Hoàn tất kế hoạch pilot Nexa cho phòng Vận hành"
-              onBlur={() => setTitleTouched(true)}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, title: event.target.value }))
-              }
-            />
-          </label>
-
-          <label className="field goal-form-full">
-            <span>Bước tiếp theo ({String(draft.nextAction.length)}/500)</span>
-            <textarea
-              className="input goal-next-action"
-              maxLength={500}
-              rows={3}
-              value={draft.nextAction}
-              placeholder="Một hành động cụ thể đủ nhỏ để bắt đầu"
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, nextAction: event.target.value }))
-              }
-            />
-          </label>
-
-          <label className="field">
-            <span>Trạng thái</span>
-            <select
-              className="input"
-              value={draft.status}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  status: event.target.value as CommitmentStatus,
-                }))
-              }
-            >
-              {(Object.keys(STATUS_LABELS) as CommitmentStatus[]).map((status) => (
-                <option key={status} value={status}>
-                  {STATUS_LABELS[status]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="field">
-            <span>Hội thoại nguồn</span>
-            <select
-              className="input"
-              value={draft.sourceConversationId}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  sourceConversationId: event.target.value,
-                }))
-              }
-            >
-              <option value="">Không gắn hội thoại</option>
-              {props.conversations.map((conversation) => (
-                <option key={conversation.id} value={conversation.id}>
-                  {conversation.title}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="field">
-            <span>Hạn hoàn thành</span>
-            <input
-              className="input"
-              type="datetime-local"
-              value={draft.dueAt}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, dueAt: event.target.value }))
-              }
-            />
-          </label>
-
-          <label className="field">
-            <span>Thời điểm check-in</span>
-            <input
-              className="input"
-              type="datetime-local"
-              value={draft.checkInAt}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, checkInAt: event.target.value }))
-              }
-            />
-          </label>
-
-          {titleTouched && validationMessage !== null && (
-            <p className="error-inline goal-form-full">{validationMessage}</p>
-          )}
-
-          <div className="actions goal-form-full">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={submit}
-              disabled={validationMessage !== null || busyAction !== null}
-            >
-              {busyAction === 'create'
-                ? 'Đang tạo…'
-                : busyAction?.startsWith('save:')
-                  ? 'Đang cập nhật…'
-                  : editingId === null
-                    ? 'Tạo cam kết'
-                    : 'Lưu thay đổi'}
-            </button>
-            {editingId !== null && (
-              <button
-                type="button"
-                className="btn"
-                onClick={resetForm}
-                disabled={busyAction !== null}
-              >
-                Huỷ sửa
-              </button>
-            )}
-          </div>
-        </div>
+        <CommitmentEditor
+          key={editorKey}
+          idPrefix="goal"
+          draft={draft}
+          onChange={setDraft}
+          conversations={props.conversations}
+          cases={props.baEnabled ? cases : null}
+          {...(editingId === null ? {} : { previousCaseId: editingCaseId })}
+          titleRef={titleRef}
+          submitLabel={editingId === null ? 'Tạo cam kết' : 'Lưu thay đổi'}
+          busyLabel={editingId === null ? 'Đang tạo…' : 'Đang cập nhật…'}
+          saving={busyAction === 'create' || busyAction?.startsWith('save:') === true}
+          disabled={busyAction !== null}
+          onSubmit={submit}
+          {...(editingId === null ? {} : { onCancel: resetForm, cancelLabel: 'Huỷ sửa' })}
+        />
       </section>
 
       {loading ? (
@@ -422,6 +343,9 @@ export function GoalPanel(props: {
             items={activeCommitments}
             mutedCommitmentIds={mutedCommitmentIds}
             conversations={conversationMap}
+            caseTitles={baEnabled ? caseTitles : null}
+            focusCommitmentId={props.focusCommitmentId}
+            onOpenCase={props.onOpenCase}
             busyAction={busyAction}
             onEdit={startEditing}
             onStatus={setStatus}
@@ -435,6 +359,9 @@ export function GoalPanel(props: {
             items={completedCommitments}
             mutedCommitmentIds={mutedCommitmentIds}
             conversations={conversationMap}
+            caseTitles={baEnabled ? caseTitles : null}
+            focusCommitmentId={props.focusCommitmentId}
+            onOpenCase={props.onOpenCase}
             busyAction={busyAction}
             onEdit={startEditing}
             onStatus={setStatus}
@@ -466,6 +393,10 @@ function CommitmentSection(props: {
   items: readonly Commitment[]
   mutedCommitmentIds: ReadonlySet<string>
   conversations: ReadonlyMap<string, Conversation>
+  /** `null` khi BA Workbench tắt: không hiện liên kết hồ sơ. */
+  caseTitles: ReadonlyMap<string, string> | null
+  focusCommitmentId: string | null
+  onOpenCase: (caseId: string) => void
   busyAction: string | null
   onEdit: (commitment: Commitment) => void
   onStatus: (commitment: Commitment, status: CommitmentStatus) => void
@@ -490,16 +421,28 @@ function CommitmentSection(props: {
                 : (props.conversations.get(commitment.sourceConversationId) ?? null)
             const muted = props.mutedCommitmentIds.has(commitment.id)
             return (
-              <li key={commitment.id} className="goal-card">
+              <li
+                key={commitment.id}
+                id={`commitment-${commitment.id}`}
+                className={`goal-card ${props.focusCommitmentId === commitment.id ? 'goal-card-focus' : ''}`}
+              >
                 <div className="goal-card-head">
                   <div className="goal-title-wrap">
                     <div className="goal-tags">
                       <span className={`commitment-attention attention-${attention.tone}`}>
                         {commitment.status === 'completed'
-                          ? STATUS_LABELS.completed
+                          ? COMMITMENT_STATUS_LABELS.completed
                           : attention.label}
                       </span>
                       {muted && <span className="tag">Đã tắt nhắc</span>}
+                      {commitment.dataScope === 'internal_only' && (
+                        <span
+                          className="tag"
+                          title="Từng gắn với hồ sơ nghiệp vụ nên không gửi tới provider ngoài"
+                        >
+                          Chỉ dùng nội bộ
+                        </span>
+                      )}
                       {commitment.createdBy === 'agent' && (
                         <span className="tag" title="Nexa đề xuất, bạn đã xác nhận">
                           Nexa đề xuất
@@ -590,6 +533,20 @@ function CommitmentSection(props: {
                       )}
                     </dd>
                   </div>
+                  {props.caseTitles !== null && commitment.caseId !== null && (
+                    <div>
+                      <dt>Hồ sơ</dt>
+                      <dd>
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => props.onOpenCase(commitment.caseId as string)}
+                        >
+                          {props.caseTitles.get(commitment.caseId) ?? 'Mở hồ sơ liên kết'}
+                        </button>
+                      </dd>
+                    </div>
+                  )}
                   <div>
                     <dt>Cập nhật</dt>
                     <dd>{formatCommitmentDate(commitment.updatedAt)}</dd>
@@ -602,11 +559,4 @@ function CommitmentSection(props: {
       )}
     </section>
   )
-}
-
-function validateDraft(draft: CommitmentDraft): string | null {
-  if (draft.title.trim() === '') return 'Kết quả muốn đạt không được để trống.'
-  if (draft.title.trim().length > 200) return 'Kết quả muốn đạt tối đa 200 ký tự.'
-  if (draft.nextAction.trim().length > 500) return 'Bước tiếp theo tối đa 500 ký tự.'
-  return null
 }

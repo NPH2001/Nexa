@@ -154,11 +154,7 @@ export function MessageBubble(props: {
           {message.content === '' && message.status === 'streaming' ? (
             <span className="typing">Đang trả lời…</span>
           ) : (
-            <MessageBody
-              message={message}
-              onToast={props.onToast}
-              onError={props.onError}
-            />
+            <MessageBody message={message} onToast={props.onToast} onError={props.onError} />
           )}
         </div>
       )}

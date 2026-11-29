@@ -41,7 +41,14 @@ describe('khối context tri thức nghiệp vụ', () => {
       history: [{ role: 'user', content: 'Câu hỏi' }],
       memoryFacts: [{ content: 'Người dùng thích trả lời ngắn', kind: 'preference' }],
       commitments: [
-        { title: 'Viết US-01', nextAction: null, status: 'active', dueAt: null, checkInAt: null },
+        {
+          title: 'Viết US-01',
+          nextAction: null,
+          status: 'active',
+          dueAt: null,
+          checkInAt: null,
+          dataScope: 'standard',
+        },
       ],
       baKnowledge: [item(1)],
       budget: { contextWindowTokens: 100_000 },

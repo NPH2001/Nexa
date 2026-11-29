@@ -2,14 +2,18 @@ import { ERROR_CODES, NexaError, type McpStatusEvent } from '@nexa/shared-types'
 import {
   buildMcpManager,
   buildRedmineServer,
+  buildSdpSession,
   buildXwikiServer,
   type NexaServices,
 } from './services.js'
 
-/** Đúng ba source MCP Nexa đang có — cố ý không khái quát cho source thứ tư (YAGNI, S-3). */
-export type McpSystem = 'atlassian' | 'redmine' | 'xwiki'
+/**
+ * Các tool source có vòng đời Nexa đang có — ba MCP server và phiên REST ServiceDesk Plus. Cố ý liệt
+ * kê tay thay vì khái quát (YAGNI, S-3).
+ */
+export type McpSystem = 'atlassian' | 'redmine' | 'xwiki' | 'sdp'
 
-export const MCP_SYSTEMS: readonly McpSystem[] = ['atlassian', 'redmine', 'xwiki']
+export const MCP_SYSTEMS: readonly McpSystem[] = ['atlassian', 'redmine', 'xwiki', 'sdp']
 
 /**
  * Source nào phải dựng lại khi một kết nối đổi — credential và base URL đều nằm trong spec của
@@ -27,6 +31,8 @@ export function mcpSystemsAffectedBy(connectionType: string): readonly McpSystem
       return ['redmine']
     case 'xwiki':
       return ['xwiki']
+    case 'sdp':
+      return ['sdp']
     default:
       return []
   }
@@ -99,6 +105,14 @@ export function createMcpLifecycle(
           },
           () => buildXwikiServer(services, onStatus),
         )
+      case 'sdp':
+        return swap(
+          services.sdp,
+          (source) => {
+            services.sdp = source
+          },
+          () => buildSdpSession(services, onStatus),
+        )
     }
   }
 
@@ -108,7 +122,8 @@ export function createMcpLifecycle(
         rebuildInFlight ||
         services.mcp?.isLifecycleBusy === true ||
         services.redmine?.isLifecycleBusy === true ||
-        services.xwiki?.isLifecycleBusy === true
+        services.xwiki?.isLifecycleBusy === true ||
+        services.sdp?.isLifecycleBusy === true
       ) {
         throw new NexaError(ERROR_CODES.OPERATION_ALREADY_RUNNING, {
           safeDetail: 'cannot change MCP connection while its lifecycle is busy',
@@ -122,7 +137,7 @@ export function createMcpLifecycle(
         await rebuildSource(system)
         // Bản tin lấy việc từ Redmine và cache theo ngày: không dọn thì người dùng vừa kết nối
         // xong vẫn thấy "chưa kết nối" tới hết ngày.
-        if (system === 'redmine') services.briefing.invalidate()
+        if (system === 'redmine' || system === 'sdp') services.briefing.invalidate()
       } finally {
         rebuildInFlight = false
       }

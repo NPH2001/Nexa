@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, safeStorage, shell } from 'electron'
+import { app, net, safeStorage, shell, type BrowserWindow } from 'electron'
 import type { AppSettings, McpStatusEvent, OrgPolicy } from '@nexa/shared-types'
 import { ERROR_CODES, type ErrorCode } from '@nexa/shared-types'
 import {
@@ -15,6 +15,7 @@ import {
   DevFileBackend,
   SafeStorageBackend,
   SecurityService,
+  validateBaseUrl,
   type SecureStorageBackend,
 } from '@nexa/security'
 import {
@@ -62,6 +63,10 @@ import {
   classifyXwikiError,
   identifyRedmineUser,
 } from '@nexa/work-mcp-servers'
+import { SdpSession, buildSdpTools } from '@nexa/servicedesk-plus'
+import { M365Auth, M365Session, buildGraphTools } from '@nexa/microsoft-graph'
+import type { FetchLike } from '@nexa/work-mcp-servers'
+import { createMsalSetup } from './m365-msal.js'
 import {
   DocumentProcessor,
   InlineRunner,
@@ -140,6 +145,10 @@ export interface NexaServices {
   redmine: RemoteMcpServer | null
   /** XWiki qua endpoint MCP riêng (ADR 0010). */
   xwiki: RemoteMcpServer | null
+  /** ServiceDesk Plus on-prem qua REST (openspec `connect-microsoft-365-and-sdp`). */
+  sdp: SdpSession | null
+  /** Microsoft 365 (Outlook + Teams) qua Graph và WAM. null cho tới khi `initM365` chạy xong. */
+  m365: M365Session | null
   /**
    * Gộp mọi MCP source cho chat. Đọc `mcp`/`redmine`/`xwiki` qua closure mỗi lần dùng, nên dựng
    * lại một source (người dùng đổi kết nối) có hiệu lực ngay mà không phải dựng lại router.
@@ -308,6 +317,24 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
         // Redmine/XWiki (ADR 0010): mỗi hệ thống có server riêng. `restart()` chạy lại đúng bước
         // khởi chạy — với Redmine gồm cả `get_current_user`, nên API key sai lộ ra ở đây là
         // `REDMINE_AUTH_FAILED` chứ không đợi tới lúc chat.
+        if (type === 'sdp') {
+          const session = services.sdp
+          if (session === null) {
+            return {
+              ok: false,
+              checkedAt: new Date().toISOString(),
+              errorCode: ERROR_CODES.SDP_CONFIG_REQUIRED,
+            }
+          }
+          // Tra technician theo tên tài khoản = phép thử PAT; tên hiển thị không phải secret và cho
+          // người dùng biết mình đang hành động dưới tài khoản nào.
+          const technician = await session.connect()
+          return {
+            ok: true,
+            checkedAt: new Date().toISOString(),
+            detail: `Kết nối thành công — đang dùng tài khoản ${technician.name}`,
+          }
+        }
         if (type === 'redmine' || type === 'xwiki') {
           const blocker = type === 'redmine' ? redmineBlocker(services) : null
           const server = type === 'redmine' ? services.redmine : services.xwiki
@@ -403,9 +430,13 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
     briefing: new DailyBriefingService({
       profileId: profile.id,
       commitments,
+      caseTitles: () =>
+        new Map(bankChecklists.list(profile.id).map((item) => [item.id, item.title])),
       settings: () => settings.get(),
       redmine: () => services.redmine,
       redmineBaseUrl: () => services.connections.get('redmine')?.baseUrl ?? null,
+      sdp: () => services.sdp,
+      m365: () => services.m365,
       summary: {
         resolveModel: () => models.resolveForConversation(null, null),
         buildLlmClient: (provider, timeoutMs) =>
@@ -440,6 +471,8 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
     mcp: null,
     redmine: null,
     xwiki: null,
+    sdp: null,
+    m365: null,
     mcpRouter: new McpToolRouter(() => [
       services.mcp === null ? null : { label: 'Jira/Confluence', source: services.mcp },
       services.redmine === null
@@ -456,6 +489,20 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
             source: services.xwiki,
             unavailableCode: () => services.xwiki?.unavailableCode,
           },
+      services.sdp === null
+        ? null
+        : {
+            label: 'ServiceDesk Plus',
+            source: services.sdp.source,
+            unavailableCode: () => services.sdp?.unavailableCode,
+          },
+      services.m365 === null
+        ? null
+        : {
+            label: 'Microsoft 365',
+            source: services.m365.source,
+            unavailableCode: () => services.m365?.unavailableCode,
+          },
     ]),
     dispose: async () => {
       checkIns.stop()
@@ -463,6 +510,7 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
       await services.mcp?.stop()
       await services.redmine?.stop()
       await services.xwiki?.stop()
+      await services.sdp?.stop()
       await extractionRunner.dispose()
       tempWorkspace.releaseAll()
       store.close()
@@ -473,6 +521,7 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
   services.mcp = buildMcpManager(services, opts.onMcpStatus)
   services.redmine = buildRedmineServer(services, opts.onMcpStatus)
   services.xwiki = buildXwikiServer(services, opts.onMcpStatus)
+  services.sdp = buildSdpSession(services, opts.onMcpStatus)
   return services
 }
 
@@ -487,7 +536,85 @@ assertDisjointToolNames({
   }),
   redmine: buildRedmineTools('https://x.invalid'),
   xwiki: buildXwikiTools('https://x.invalid'),
+  sdp: buildSdpTools('https://x.invalid'),
+  m365: buildGraphTools(),
 })
+
+/**
+ * `net.fetch` của Electron đi qua stack mạng Chromium, nên dùng kho chứng chỉ của Windows — nơi CA
+ * nội bộ đã được cài cho máy chủ on-prem (D7). `fetch` của Node không đọc kho đó.
+ */
+const electronFetch: FetchLike = (url, init) => net.fetch(url, init)
+
+const M365_HOSTS = ['https://graph.microsoft.com', 'https://login.microsoftonline.com'] as const
+
+/**
+ * Dựng Microsoft 365 rồi thử dùng lại tài khoản đã kết nối, im lặng (D2). Chạy nền lúc khởi động —
+ * nạp MSAL/broker là bất đồng bộ và chat không được phải chờ nó.
+ */
+export async function initM365(
+  services: NexaServices,
+  getWindow: () => BrowserWindow | null,
+): Promise<void> {
+  const app365 = services.policy.microsoft365
+  // §11.2: allowlist domain áp cho MỌI kết nối ra ngoài — Graph và Entra không phải ngoại lệ. Bị chặn
+  // thì coi như chưa cấu hình: IT phải thêm hai host vào `allowedDomains` (RUNBOOK).
+  const hostsAllowed = M365_HOSTS.every((url) => {
+    try {
+      validateBaseUrl(url, { allowedDomains: services.policy.allowedDomains })
+      return true
+    } catch {
+      return false
+    }
+  })
+  if (!hostsAllowed) services.logger.warn('m365-hosts-not-allowed', { hostCount: M365_HOSTS.length })
+  const setup = await createMsalSetup({
+    platform: process.platform,
+    clientId: hostsAllowed ? app365?.clientId : undefined,
+    tenantId: hostsAllowed ? app365?.tenantId : undefined,
+    cache: {
+      get: () => services.security.readTokenCache(),
+      set: (value) => services.security.saveTokenCache(value),
+    },
+    logger: services.logger,
+  })
+  const auth = new M365Auth({
+    client: setup.client,
+    brokerAvailable: setup.brokerAvailable,
+    features: () => services.settings.get().features,
+    windowHandle: () => getWindow()?.getNativeWindowHandle(),
+    logger: services.logger,
+  })
+  services.m365 = new M365Session({
+    auth,
+    fetch: electronFetch,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeoutMs: services.settings.get().toolTimeoutMs,
+    features: () => services.settings.get().features,
+    logger: services.logger,
+  })
+  await auth.restore()
+}
+
+/** Dựng phiên ServiceDesk Plus từ cấu hình hiện tại. null khi chưa cấu hình, đang tắt hoặc thiếu PAT. */
+export function buildSdpSession(
+  services: NexaServices,
+  onStatus: (event: McpStatusEvent) => void,
+): SdpSession | null {
+  const sdp = services.connections.get('sdp')
+  if (sdp === null || !sdp.enabled || !sdp.hasCredential || sdp.username === null) return null
+  return new SdpSession({
+    baseUrl: sdp.baseUrl,
+    loginName: sdp.username,
+    // Đọc PAT NGAY trước mỗi request (ADR-0008 biện pháp 3): không field nào giữ nó.
+    authToken: () => services.security.readCredential('sdp'),
+    fetch: electronFetch,
+    timeoutMs: services.settings.get().toolTimeoutMs,
+    features: () => services.settings.get().features,
+    logger: services.logger,
+    onStatus,
+  })
+}
 
 /**
  * Lý do Redmine chưa dựng được, để "Kiểm tra kết nối" báo đúng chỗ cần sửa. `null` = đủ điều kiện.

@@ -16,6 +16,8 @@ export type ParamSpec =
       readonly required?: boolean
       readonly max?: number
       readonly enum?: readonly string[]
+      /** Regex mà giá trị phải khớp trọn (ví dụ id chỉ gồm chữ số). */
+      readonly pattern?: string
     }
   | {
       readonly type: 'integer' | 'number'
@@ -53,7 +55,8 @@ function zodFor(spec: ParamSpec): z.ZodTypeAny {
         if (first === undefined) throw new Error('enum must not be empty')
         return z.enum([first, ...rest])
       }
-      return z.string().max(spec.max ?? DEFAULT_STRING_MAX)
+      const base = z.string().max(spec.max ?? DEFAULT_STRING_MAX)
+      return spec.pattern === undefined ? base : base.regex(new RegExp(`^(?:${spec.pattern})$`))
     }
     case 'integer': {
       let schema = z.number().int()
@@ -83,6 +86,7 @@ function jsonFor(spec: ParamSpec): Record<string, unknown> {
         type: 'string',
         description: spec.description,
         ...(spec.enum !== undefined ? { enum: [...spec.enum] } : {}),
+        ...(spec.pattern !== undefined ? { pattern: `^(?:${spec.pattern})$` } : {}),
       }
     case 'integer':
     case 'number':
@@ -129,7 +133,10 @@ export function paramsJsonSchema(table: ParamTable): Record<string, unknown> {
 
 // ── Viết tắt cho bảng tham số ─────────────────────────────────────────────
 
-export const str = (description: string, extra: { max?: number; required?: boolean } = {}): ParamSpec => ({
+export const str = (
+  description: string,
+  extra: { max?: number; required?: boolean; pattern?: string } = {},
+): ParamSpec => ({
   type: 'string',
   description,
   ...extra,

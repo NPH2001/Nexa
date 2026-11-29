@@ -1,11 +1,12 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, Menu, Notification, Tray, dialog } from 'electron'
+import { app, BrowserWindow, Menu, Notification, Tray, dialog, shell } from 'electron'
 import { NEXA_EVENTS, NexaError, type McpStatusEvent, type NavigateView } from '@nexa/shared-types'
 import { FileSink, Logger, globalRedactor } from '@nexa/observability'
 import { ChatController } from './chat-controller.js'
 import { CheckInNotifier, type NotificationHandle } from './check-in-notifier.js'
 import { registerIpc } from './ipc.js'
-import { bootstrapServices, type NexaServices } from './services.js'
+import { isOpenableExternalUrl } from './external-links.js'
+import { bootstrapServices, initM365, type NexaServices } from './services.js'
 import { createMainWindow } from './window.js'
 import { TrayController, type TrayHandle } from './tray.js'
 import { revealAndNavigate, type RevealWindow } from './window-reveal.js'
@@ -101,6 +102,10 @@ function start(): void {
   scheduleRetention(activeServices)
   scheduleUpdateCheck(activeServices)
   void startMcp(activeServices)
+  // Microsoft 365 nạp broker WAM ở nền; lỗi đã thành trạng thái kết nối, không chặn khởi động.
+  void initM365(activeServices, () => mainWindow).catch((error: unknown) => {
+    activeServices.logger.warn('m365-init-failed', { errorCode: NexaError.wrap(error).code })
+  })
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) openWindow(activeServices)
@@ -149,6 +154,7 @@ async function startMcp(activeServices: NexaServices): Promise<void> {
     { system: 'atlassian', source: activeServices.mcp },
     { system: 'redmine', source: activeServices.redmine },
     { system: 'xwiki', source: activeServices.xwiki },
+    { system: 'sdp', source: activeServices.sdp },
   ] as const
   await Promise.all(
     sources.map(async ({ system, source }) => {
@@ -404,8 +410,16 @@ app.on('will-quit', (event) => {
   void pending.dispose().finally(() => app.exit(0))
 })
 
-// §11.1: chặn mọi cửa sổ mới và mọi lần gắn webview — không có tính năng nào cần chúng.
+// §11.1: chặn mọi cửa sổ mới và mọi lần gắn webview — không có tính năng nào cần chúng. Link của
+// bản tin tới host đã biết được mở bằng trình duyệt mặc định thay vì một cửa sổ Electron.
 app.on('web-contents-created', (_event, contents) => {
-  contents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  contents.setWindowOpenHandler(({ url }) => {
+    const active = services
+    if (active !== null) {
+      const bases = active.connections.list().map((c) => c.baseUrl)
+      if (isOpenableExternalUrl(url, bases)) void shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
   contents.on('will-attach-webview', (attachEvent) => attachEvent.preventDefault())
 })

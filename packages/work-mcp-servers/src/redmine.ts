@@ -214,7 +214,8 @@ interface RedmineToolSpec {
 }
 
 /** Bộ lọc Redmine nhận "biểu thức toán tử" — mô tả một lần, dùng cho mọi tham số lọc. */
-const OP = "Biểu thức lọc Redmine: giá trị trần = bằng; '>=2026-10-01', '<=…', '><a|b' (khoảng), '!5' (khác), '5|6' (một trong), '*' (có giá trị), '!*' (trống), '~chữ' (chứa), 't' hôm nay, '>t-7' (7 ngày qua), 'w' tuần này, 'm' tháng này"
+const OP =
+  "Biểu thức lọc Redmine: giá trị trần = bằng; '>=2026-10-01', '<=…', '><a|b' (khoảng), '!5' (khác), '5|6' (một trong), '*' (có giá trị), '!*' (trống), '~chữ' (chứa), 't' hôm nay, '>t-7' (7 ngày qua), 'w' tuần này, 'm' tháng này"
 const DATE = 'Ngày dạng YYYY-MM-DD'
 
 const READ_TOOLS: readonly RedmineToolSpec[] = [
@@ -272,14 +273,17 @@ const READ_TOOLS: readonly RedmineToolSpec[] = [
     description: 'Lấy một dự án theo id số hoặc identifier.',
     params: {
       project_id: req(str('Id số hoặc identifier của dự án')),
-      include: str("Danh sách cách nhau bởi dấu phẩy: trackers, issue_categories, enabled_modules…"),
+      include: str(
+        'Danh sách cách nhau bởi dấu phẩy: trackers, issue_categories, enabled_modules…',
+      ),
     },
   },
   {
     mcp: 'list_project_members',
     risk: 'READ',
     flag: 'redmineRead',
-    description: 'Liệt kê thành viên dự án (người dùng/nhóm và vai trò) — dùng để tìm user id khi giao việc.',
+    description:
+      'Liệt kê thành viên dự án (người dùng/nhóm và vai trò) — dùng để tìm user id khi giao việc.',
     params: { project_id: req(str('Id số hoặc identifier của dự án')), ...PAGING },
   },
   {
@@ -304,7 +308,7 @@ const READ_TOOLS: readonly RedmineToolSpec[] = [
       "Tìm issue Redmine theo bộ lọc phía server. Mỗi bộ lọc nhận biểu thức toán tử Redmine. Ví dụ việc quá hạn của tôi: assigned_to_id='me', due_date='<=2026-10-13'. Lưu ý due_date không nhận '<2026-10-13', hãy dùng '<=…' hoặc '<t-0'.",
     params: {
       project_id: str('Id số hoặc identifier của dự án'),
-      status: str("open | closed | * | <id trạng thái> | !<id> (mặc định open)"),
+      status: str('open | closed | * | <id trạng thái> | !<id> (mặc định open)'),
       assigned_to_id: str("Id người được giao, 'me' hoặc '!me'"),
       author_id: str("Id người tạo, 'me' hoặc '!me'"),
       watcher_id: str("Id người theo dõi, 'me' hoặc '!me'"),
@@ -333,7 +337,8 @@ const READ_TOOLS: readonly RedmineToolSpec[] = [
     mcp: 'get_issue',
     risk: 'READ',
     flag: 'redmineRead',
-    description: 'Lấy một issue Redmine theo id, kèm lịch sử ghi chú, issue con, đính kèm và quan hệ.',
+    description:
+      'Lấy một issue Redmine theo id, kèm lịch sử ghi chú, issue con, đính kèm và quan hệ.',
     params: {
       issue_id: req(int('Id issue (số sau dấu #)', { min: 1 })),
       include: str('journals, children, attachments, relations, changesets, watchers'),
@@ -444,7 +449,8 @@ const READ_TOOLS: readonly RedmineToolSpec[] = [
     mcp: 'get_attachment',
     risk: 'READ',
     flag: 'redmineRead',
-    description: 'Lấy metadata một file đính kèm (tên, dung lượng, người tải lên). Không tải nội dung.',
+    description:
+      'Lấy metadata một file đính kèm (tên, dung lượng, người tải lên). Không tải nội dung.',
     params: { attachment_id: req(int('Id đính kèm', { min: 1 })) },
   },
   {
@@ -477,7 +483,11 @@ const customFieldItem = z.object({
 const CUSTOM_FIELDS_PARAM = {
   type: 'array',
   description: 'Custom field: [{"id": 18, "value": "x"}]',
-  items: { type: 'object', properties: { id: { type: 'integer' }, value: {} }, required: ['id', 'value'] },
+  items: {
+    type: 'object',
+    properties: { id: { type: 'integer' }, value: {} },
+    required: ['id', 'value'],
+  },
   itemSchema: customFieldItem,
   maxItems: 30,
 } as const
@@ -710,7 +720,10 @@ function basePreview(
   ctx: PreviewContext,
   mcp: string,
   riskLevel: RiskLevel,
-): Pick<ToolPreview, 'toolName' | 'targetSystem' | 'targetSystemUrl' | 'actingAccount' | 'riskLevel'> {
+): Pick<
+  ToolPreview,
+  'toolName' | 'targetSystem' | 'targetSystemUrl' | 'actingAccount' | 'riskLevel'
+> {
   return {
     toolName: redmineToolName(mcp),
     targetSystem: 'redmine',
@@ -741,7 +754,10 @@ function simplePreview(
   }
 }
 
-function previewCreateIssue(input: Record<string, unknown>, ctx: PreviewContext): Promise<ToolPreview> {
+function previewCreateIssue(
+  input: Record<string, unknown>,
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
   return Promise.resolve(
     simplePreview(ctx, 'create_issue', {
       action: `Tạo issue mới trong dự án ${String(input['project_id'])}`,
@@ -787,7 +803,11 @@ function previewLogTime(input: Record<string, unknown>, ctx: PreviewContext): Pr
     simplePreview(ctx, 'log_time', {
       action: `Log ${String(input['hours'])} giờ vào ${target} (${day})`,
       payload: input,
-      change: { field: `Thời gian đã làm — ${target}`, before: null, after: `${String(input['hours'])} giờ` },
+      change: {
+        field: `Thời gian đã làm — ${target}`,
+        before: null,
+        after: `${String(input['hours'])} giờ`,
+      },
       impactWarning:
         input['issue_id'] === undefined && input['project_id'] === undefined
           ? 'Chưa có issue_id hoặc project_id — Redmine sẽ từ chối bản ghi này.'
@@ -938,7 +958,9 @@ async function lookupLoggedTime(
 ): Promise<UncertainLookupResult> {
   try {
     const spentOn =
-      typeof input['spent_on'] === 'string' ? input['spent_on'] : new Date().toISOString().slice(0, 10)
+      typeof input['spent_on'] === 'string'
+        ? input['spent_on']
+        : new Date().toISOString().slice(0, 10)
     const raw = await ctx.readTool(redmineToolName('list_time_entries'), {
       user_id: 'me',
       spent_on: spentOn,

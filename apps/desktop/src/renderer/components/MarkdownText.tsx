@@ -31,9 +31,7 @@ const COMPONENTS: Components = {
 
 const REMARK_PLUGINS = [remarkGfm]
 
-export const MarkdownText = memo(function MarkdownText(props: {
-  text: string
-}): React.JSX.Element {
+export const MarkdownText = memo(function MarkdownText(props: { text: string }): React.JSX.Element {
   return (
     <div className="md">
       <Markdown remarkPlugins={REMARK_PLUGINS} components={COMPONENTS}>

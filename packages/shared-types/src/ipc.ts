@@ -254,6 +254,8 @@ const snoozeMinutesSchema = z.union([z.literal(60), z.literal(1440), z.literal(1
 
 export const commitmentListSchema = z.object({
   includeCompleted: z.boolean().default(false),
+  /** Chỉ cam kết của một hồ sơ; main kiểm cờ BA Workbench và quyền sở hữu hồ sơ. */
+  caseId: z.string().uuid().optional(),
 })
 
 export const commitmentCreateSchema = z.object({
@@ -263,6 +265,7 @@ export const commitmentCreateSchema = z.object({
   dueAt: memoryDateTimeSchema.nullable().default(null),
   checkInAt: memoryDateTimeSchema.nullable().default(null),
   sourceConversationId: z.string().uuid().nullable().default(null),
+  caseId: z.string().uuid().nullable().default(null),
 })
 
 export const commitmentUpdateSchema = z
@@ -274,6 +277,8 @@ export const commitmentUpdateSchema = z
     dueAt: memoryDateTimeSchema.nullable().optional(),
     checkInAt: memoryDateTimeSchema.nullable().optional(),
     sourceConversationId: z.string().uuid().nullable().optional(),
+    /** `null` gỡ liên kết; vắng mặt nghĩa là giữ nguyên. */
+    caseId: z.string().uuid().nullable().optional(),
   })
   .superRefine((value, ctx) => {
     const hasChange = [
@@ -283,6 +288,7 @@ export const commitmentUpdateSchema = z
       value.dueAt,
       value.checkInAt,
       value.sourceConversationId,
+      value.caseId,
     ].some((field) => field !== undefined)
 
     if (!hasChange) {
@@ -619,6 +625,11 @@ export const IPC_SCHEMAS = {
   'chatgpt:models': emptySchema,
   'chatgpt:login': emptySchema,
   'chatgpt:logout': emptySchema,
+
+  // Không nhận tham số: clientId/tenantId lấy từ policy, scope từ cờ tính năng (D2, D3).
+  'm365:status': emptySchema,
+  'm365:connect': emptySchema,
+  'm365:disconnect': emptySchema,
 
   'model:list': emptySchema,
   'model:add': modelAddSchema,

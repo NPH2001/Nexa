@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url'
 import { NEXA_EVENTS, IPC_CHANNEL_NAMES, IPC_SCHEMAS, featureFlagsSchema } from '@nexa/shared-types'
 import { buildToolRegistry } from '@nexa/atlassian-mcp-manager'
 import { buildRedmineTools, buildXwikiTools } from '@nexa/work-mcp-servers'
+import { buildSdpTools } from '@nexa/servicedesk-plus'
+import { buildGraphTools } from '@nexa/microsoft-graph'
 
 /**
  * Test cấu trúc — bắt loại lỗi mà unit test không thấy: một đầu dây được nối, đầu kia không.
@@ -124,6 +126,8 @@ describe('feature flag', () => {
     }),
     ...buildRedmineTools('https://redmine.internal'),
     ...buildXwikiTools('https://wiki.internal'),
+    ...buildSdpTools('https://sdp.internal'),
+    ...buildGraphTools(),
   ]
   const gated = new Set(registry.map((t) => t.requiredFeature))
 

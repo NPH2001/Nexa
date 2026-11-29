@@ -45,9 +45,9 @@ describe('AES-256-GCM per-field', () => {
 
   it('mã hoá và giải mã đúng', () => {
     const plaintext = 'Nội dung tiếng Việt có dấu 🙂'
-    expect(decryptField(key, 'messages.content', encryptField(key, 'messages.content', plaintext))).toBe(
-      plaintext,
-    )
+    expect(
+      decryptField(key, 'messages.content', encryptField(key, 'messages.content', plaintext)),
+    ).toBe(plaintext)
   })
 
   it('sinh ciphertext khác nhau mỗi lần cho cùng plaintext (IV riêng)', () => {
@@ -134,9 +134,7 @@ describe('validateBaseUrl', () => {
       'http://localhost:8080',
     )
     // Cờ đó KHÔNG được nới lỏng cho host bên ngoài.
-    expect(() =>
-      validateBaseUrl('http://jira.internal', { allowInsecureLoopback: true }),
-    ).toThrow()
+    expect(() => validateBaseUrl('http://jira.internal', { allowInsecureLoopback: true })).toThrow()
   })
 })
 
@@ -188,7 +186,9 @@ describe('sanitizeExternalUrl', () => {
 
 describe('canonicalize / computePayloadHash', () => {
   it('không phụ thuộc thứ tự khoá, kể cả lồng nhau', () => {
-    expect(canonicalize({ b: 1, a: { d: 1, c: 2 } })).toBe(canonicalize({ a: { c: 2, d: 1 }, b: 1 }))
+    expect(canonicalize({ b: 1, a: { d: 1, c: 2 } })).toBe(
+      canonicalize({ a: { c: 2, d: 1 }, b: 1 }),
+    )
   })
 
   it('bỏ qua undefined nhưng giữ null', () => {
@@ -373,6 +373,17 @@ describe('SecurityService', () => {
     service.saveCredential('jira', 'PAT-se-bi-xoa-0123456789')
     service.deleteCredential('jira')
     expect(redactor.registeredCount).toBe(0)
+  })
+
+  it('cache MSAL của Microsoft 365 nằm trong secure storage và bị xoá khi purge', () => {
+    const { logger } = makeLogger()
+    const backend = new MemoryBackend()
+    const service = new SecurityService({ backend, logger })
+    expect(service.readTokenCache()).toBeNull()
+    service.saveTokenCache('{"Account":{}}')
+    expect(service.readTokenCache()).toBe('{"Account":{}}')
+    service.purgeAllSecrets()
+    expect(service.readTokenCache()).toBeNull()
   })
 
   it('báo lỗi cấu hình đúng loại khi thiếu credential', () => {

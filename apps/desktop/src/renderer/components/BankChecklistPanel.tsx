@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import type {
+  Conversation,
   BankChecklistCaseView,
   BankChecklistReportView,
   BankChecklistTemplateView,
   BankDocumentEvidenceView,
 } from '@nexa/shared-types/renderer'
-import { api } from '../bridge.js'
+import { BridgeError, api } from '../bridge.js'
+import { CaseCommitmentsSection } from './CaseCommitmentsSection.js'
 import { DestructiveActionDialog } from './DestructiveActionDialog.js'
-import { LoadingSkeleton } from './StateBlocks.js'
+import { InlineError, LoadingSkeleton } from './StateBlocks.js'
 import type { Toast } from './Toasts.js'
 import {
   CHECKLIST_STATUS_LABELS,
@@ -22,11 +24,21 @@ interface CaseDetail {
   readonly latestReport: BankChecklistReportView | null
 }
 
+/** Mở một hồ sơ theo id từ nơi khác (Hôm nay/Mục tiêu) thì kết quả là một trong ba trạng thái. */
+type FocusState = 'idle' | 'unavailable' | 'error'
+
 export function BankChecklistPanel(props: {
+  conversations: readonly Conversation[]
+  /** Hồ sơ cần mở ngay khi vào tab (điều hướng từ cam kết). */
+  focusCaseId: string | null
+  /** Đường quay lại nơi đã mở hồ sơ, nếu có. */
+  onBack: (() => void) | null
   onError: (error: unknown, fallback: string) => void
   onToast: (toast: Omit<Toast, 'id'>) => void
 }): React.JSX.Element {
-  const { onError } = props
+  const { onError, focusCaseId } = props
+  const [focusState, setFocusState] = useState<FocusState>('idle')
+  const [linkedCount, setLinkedCount] = useState<number | null>(null)
   const [templates, setTemplates] = useState<BankChecklistTemplateView[]>([])
   const [cases, setCases] = useState<BankChecklistCaseView[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
@@ -72,6 +84,34 @@ export function BankChecklistPanel(props: {
   useEffect(() => {
     void load()
   }, [load])
+
+  /**
+   * ID cũ (hồ sơ đã xoá, khác profile) là "không còn khả dụng" — không chọn hồ sơ khác thay
+   * thế. Lỗi khác thì cho thử lại, không giả thành "đã xoá".
+   */
+  const openFocused = useCallback(async (): Promise<void> => {
+    if (focusCaseId === null) return
+    setFocusState('idle')
+    setBusy(true)
+    try {
+      setDetail(await api.ba.checklists.read(focusCaseId))
+      setActiveId(focusCaseId)
+    } catch (error) {
+      setDetail(null)
+      setActiveId(null)
+      setFocusState(
+        error instanceof BridgeError && error.code === 'VALIDATION_FAILED'
+          ? 'unavailable'
+          : 'error',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }, [focusCaseId])
+
+  useEffect(() => {
+    void openFocused()
+  }, [openFocused])
 
   const create = (): void => {
     if (title.trim() === '' || templateId === '') return
@@ -147,6 +187,7 @@ export function BankChecklistPanel(props: {
         await api.ba.checklists.remove(activeId)
         setDetail(null)
         setActiveId(null)
+        setLinkedCount(null)
         setConfirmDelete(false)
         await load()
         props.onToast({ kind: 'info', title: 'Đã xoá hồ sơ kiểm chứng từ.' })
@@ -222,7 +263,32 @@ export function BankChecklistPanel(props: {
       </div>
 
       <div className="checklist-detail">
-        {detail === null ? (
+        {props.onBack !== null && (
+          <div className="nav-back">
+            <button type="button" className="link" onClick={props.onBack}>
+              ← Quay lại Hôm nay
+            </button>
+          </div>
+        )}
+        {detail === null && focusState === 'unavailable' ? (
+          <div className="today-empty" role="alert">
+            <p>
+              <strong>Hồ sơ này không còn khả dụng.</strong> Nó có thể đã bị xoá; Nexa không mở một
+              hồ sơ khác thay thế.
+            </p>
+            {props.onBack !== null && (
+              <button type="button" className="btn" onClick={props.onBack}>
+                Quay lại Hôm nay
+              </button>
+            )}
+          </div>
+        ) : detail === null && focusState === 'error' ? (
+          <InlineError
+            title="Không mở được hồ sơ."
+            detail="Hồ sơ có thể vẫn còn; chỉ là lần đọc này không thành."
+            onRetry={() => void openFocused()}
+          />
+        ) : detail === null ? (
           <div className="today-empty">
             <p>Chọn một hồ sơ hoặc tạo hồ sơ mới để bắt đầu.</p>
           </div>
@@ -256,6 +322,15 @@ export function BankChecklistPanel(props: {
               AI chỉ phân loại và trích xuất trường. Trạng thái dưới đây do rule pack cục bộ tính;
               “đạt” không phải phê duyệt hồ sơ.
             </p>
+
+            <CaseCommitmentsSection
+              caseId={detail.item.id}
+              cases={cases.map((item) => ({ id: item.id, title: item.title }))}
+              conversations={props.conversations}
+              onLinkedCountChange={setLinkedCount}
+              onError={onError}
+              onToast={props.onToast}
+            />
 
             <h4>Chứng từ đã nhận</h4>
             {detail.documents.length === 0 ? (
@@ -340,7 +415,7 @@ export function BankChecklistPanel(props: {
             {confirmDelete && (
               <DestructiveActionDialog
                 title="Xoá hồ sơ kiểm chứng từ?"
-                description={`“${detail.item.title}”, các trường đã trích xuất và lịch sử checklist sẽ bị xoá khỏi máy này.`}
+                description={describeCaseDeletion(detail.item.title, linkedCount)}
                 confirmLabel="Xoá hồ sơ"
                 busy={busy}
                 onConfirm={remove}
@@ -352,4 +427,16 @@ export function BankChecklistPanel(props: {
       </div>
     </div>
   )
+}
+
+/** Màn xác nhận phải nói rõ cam kết được GIỮ LẠI, chỉ gỡ liên kết (D6). */
+function describeCaseDeletion(title: string, linkedCount: number | null): string {
+  const base = `“${title}”, các trường đã trích xuất và lịch sử checklist sẽ bị xoá khỏi máy này.`
+  const commitments =
+    linkedCount === null
+      ? 'Các cam kết gắn với hồ sơ (nếu có) được giữ lại và chỉ bị gỡ liên kết.'
+      : linkedCount === 0
+        ? 'Hồ sơ không có cam kết liên kết.'
+        : `${String(linkedCount)} cam kết liên kết được giữ lại — chỉ bị gỡ liên kết; hạn, lịch nhắc và nhãn chỉ dùng nội bộ không đổi.`
+  return `${base} ${commitments}`
 }

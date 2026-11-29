@@ -106,7 +106,12 @@ export function parseXwikiVersion(text: string): string | null {
 // ═══════════════════════════════════════════════════════════════════════════
 
 const REF = (what: string): ParamSpec =>
-  req(str(`${what}, ví dụ "Sales.WebHome" hoặc "xwiki:Help.Foo" (tiền tố wiki-id để sang wiki khác)`, { max: 768 }))
+  req(
+    str(
+      `${what}, ví dụ "Sales.WebHome" hoặc "xwiki:Help.Foo" (tiền tố wiki-id để sang wiki khác)`,
+      { max: 768 },
+    ),
+  )
 const WIKI = str('Wiki id (xem list_wikis) thay vì wiki hiện tại; một wiki mỗi lần gọi')
 const LOCALE = str('Bản dịch cụ thể, ví dụ "fr"; bỏ trống = ngôn ngữ mặc định')
 
@@ -183,7 +188,11 @@ const TOOLS: readonly XwikiToolSpec[] = [
       space: str('Giới hạn trong một space và các space con, ví dụ "Help"'),
       author: str('Người sửa cuối, ví dụ "XWiki.Admin"'),
       locale: str('Lọc theo ngôn ngữ nội dung'),
-      modifiedWithin: { type: 'string', description: 'Cửa sổ thời gian sửa', enum: ['day', 'week', 'month', 'year'] },
+      modifiedWithin: {
+        type: 'string',
+        description: 'Cửa sổ thời gian sửa',
+        enum: ['day', 'week', 'month', 'year'],
+      },
       modifiedRange: str('Khoảng Solr, ví dụ "[NOW-7DAY TO NOW]"'),
       sort: {
         type: 'string',
@@ -419,21 +428,29 @@ async function pinBaseVersion(
 
 function commonFields(input: Record<string, unknown>): PreviewField[] {
   const fields: PreviewField[] = [{ label: 'Tài liệu', value: String(input['reference']) }]
-  if (typeof input['locale'] === 'string') fields.push({ label: 'Bản dịch', value: input['locale'] })
+  if (typeof input['locale'] === 'string')
+    fields.push({ label: 'Bản dịch', value: input['locale'] })
   if (typeof input['title'] === 'string') {
-    fields.push({ label: 'Tiêu đề mới', value: input['title'] === '' ? '(xoá tiêu đề)' : input['title'] })
+    fields.push({
+      label: 'Tiêu đề mới',
+      value: input['title'] === '' ? '(xoá tiêu đề)' : input['title'],
+    })
   }
   if (typeof input['hidden'] === 'boolean') {
     fields.push({ label: 'Trang ẩn', value: input['hidden'] ? 'Có' : 'Không' })
   }
-  if (typeof input['comment'] === 'string') fields.push({ label: 'Ghi chú phiên bản', value: input['comment'] })
+  if (typeof input['comment'] === 'string')
+    fields.push({ label: 'Ghi chú phiên bản', value: input['comment'] })
   if (typeof input['base_version'] === 'string') {
     fields.push({ label: 'Phiên bản đang có', value: input['base_version'] })
   }
   return fields
 }
 
-function previewWriteDocument(input: Record<string, unknown>, ctx: PreviewContext): Promise<ToolPreview> {
+function previewWriteDocument(
+  input: Record<string, unknown>,
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
   const overwrite = typeof input['base_version'] === 'string'
   const content = String(input['content'] ?? '')
   const lines = content === '' ? 0 : content.split('\n').length
@@ -450,7 +467,9 @@ function previewWriteDocument(input: Record<string, unknown>, ctx: PreviewContex
     changes: [
       {
         field: overwrite ? `Nội dung trang ${reference}` : `Trang mới ${reference}`,
-        before: overwrite ? `Phiên bản ${String(input['base_version'])} (sẽ bị thay toàn bộ)` : null,
+        before: overwrite
+          ? `Phiên bản ${String(input['base_version'])} (sẽ bị thay toàn bộ)`
+          : null,
         after: `${String(lines)} dòng mới`,
       },
     ],
@@ -462,7 +481,10 @@ function previewWriteDocument(input: Record<string, unknown>, ctx: PreviewContex
   })
 }
 
-function previewEditDocument(input: Record<string, unknown>, ctx: PreviewContext): Promise<ToolPreview> {
+function previewEditDocument(
+  input: Record<string, unknown>,
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
   const edits = Array.isArray(input['edits'])
     ? (input['edits'] as { old_string: string; new_string: string; replace_all?: boolean }[])
     : []

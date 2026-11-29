@@ -192,7 +192,9 @@ export function summarizeFieldAudits(audits: readonly BaFieldAuditView[]): Error
 export function describeTemplateState(projections: BaProjectionsView): ErrorPageHeadline | null {
   if (projections.template === null) return null
 
-  const parts = [`Theo mẫu "${projections.template.name}" phiên bản ${projections.template.version}`]
+  const parts = [
+    `Theo mẫu "${projections.template.name}" phiên bản ${projections.template.version}`,
+  ]
   if (projections.templateOutdated === true) {
     parts.push('tổ chức đã phát hành bản mới hơn')
   }
@@ -296,7 +298,8 @@ export function describeSkippedRules(report: BaReviewReportView): string | null 
   if (skipped.length === 0) return null
 
   const reasons = skipped.map(
-    (rule) => `${rule.id} (${rule.missing === undefined ? 'thiếu căn cứ' : MISSING_LABELS[rule.missing]})`,
+    (rule) =>
+      `${rule.id} (${rule.missing === undefined ? 'thiếu căn cứ' : MISSING_LABELS[rule.missing]})`,
   )
   return `Chưa kiểm được ${String(skipped.length)} luật: ${reasons.join(', ')}.`
 }

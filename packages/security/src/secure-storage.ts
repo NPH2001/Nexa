@@ -1,4 +1,12 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import { createHash, createDecipheriv, createCipheriv, randomBytes } from 'node:crypto'
 import { ERROR_CODES, NexaError, type ConnectionType } from '@nexa/shared-types'
@@ -253,10 +261,7 @@ export class MemoryBackend implements SecureStorageBackend {
  * Quy ước khoá lưu trữ. Trùng với `credentialRef` trong Phụ lục A (`secure://litellm/default`)
  * để cấu hình xuất ra và secure storage nói cùng một ngôn ngữ.
  */
-export function credentialRef(
-  kind: ConnectionType,
-  name = 'default',
-): string {
+export function credentialRef(kind: ConnectionType, name = 'default'): string {
   return `secure://${kind}/${name}`
 }
 

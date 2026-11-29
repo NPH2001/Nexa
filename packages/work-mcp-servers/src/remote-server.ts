@@ -19,6 +19,7 @@ import {
   type McpToolDescriptor,
   type McpToolResult,
 } from '@nexa/mcp-client'
+import { validateToolInput } from './validate-input.js'
 
 /** Bề mặt transport mà server cần — trùng với `McpHttpClient`, tách ra để test tiêm client giả. */
 export interface RemoteMcpTransport {
@@ -207,7 +208,9 @@ export class RemoteMcpServer implements McpToolSource {
       url: this.opts.url,
       headers: this.opts.headers,
       logger: this.opts.logger,
-      ...(this.opts.toolTimeoutMs !== undefined ? { requestTimeoutMs: this.opts.toolTimeoutMs } : {}),
+      ...(this.opts.toolTimeoutMs !== undefined
+        ? { requestTimeoutMs: this.opts.toolTimeoutMs }
+        : {}),
       ...(this.opts.allowInsecureLoopback === true ? { allowInsecureLoopback: true } : {}),
       ...(this.opts.exactUrl === true ? { exactUrl: true } : {}),
     })
@@ -284,15 +287,7 @@ export class RemoteMcpServer implements McpToolSource {
   }
 
   validateInput(definition: ToolDefinition, rawArgs: unknown): Record<string, unknown> {
-    const parsed = definition.inputSchema.safeParse(rawArgs)
-    if (!parsed.success) {
-      // Chỉ giữ tên trường sai, không giữ giá trị (§11.3).
-      const fields = parsed.error.issues.map((i) => i.path.join('.')).join(', ')
-      throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
-        safeDetail: `invalid arguments for ${definition.name}: ${fields}`,
-      })
-    }
-    return parsed.data as Record<string, unknown>
+    return validateToolInput(definition, rawArgs)
   }
 
   async callTool(name: string, args: Record<string, unknown>): Promise<McpToolCallOutcome> {

@@ -44,6 +44,11 @@ const SECRET_FIELD_NAMES = new Set([
   /** Header gateway mang API key Redmine (`x-mcp-redmine-x-redmine-api-key`, ADR 0010). */
   'xmcpredminexredmineapikey',
   'redmineapikey',
+  /** Header REST API v3 của ServiceDesk Plus mang PAT (openspec `connect-microsoft-365-and-sdp`). */
+  'authtoken',
+  'sdppat',
+  /** Token MSAL nếu lỡ nằm trong một object được log (`accessToken` đã có ở trên). */
+  'idtoken',
 ])
 
 /**
