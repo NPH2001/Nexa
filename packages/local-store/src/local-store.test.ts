@@ -1095,3 +1095,56 @@ describe('nhãn phạm vi dữ liệu của hội thoại (migration v18, F2)', 
     ).toThrow()
   })
 })
+
+/**
+ * Phản biện trục 6, O1: quy trình thu hồi (`docs/operations/release-recall.md`) bảo người dùng cài
+ * lại bản CŨ. Nếu bản bị thu hồi có migration, bản cũ gặp DB mới hơn nó.
+ */
+describe('DB có schema mới hơn app (T14, O1)', () => {
+  function storeFromNewerApp(): { path: string; cleanup: () => void } {
+    const ctx = makeTempStore()
+    ctx.store.handle
+      .prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)')
+      .run(LATEST_SCHEMA_VERSION + 1, 'from-a-newer-app', new Date().toISOString())
+    ctx.store.close()
+    return { path: ctx.dbPath, cleanup: ctx.cleanup }
+  }
+
+  function reopen(path: string): unknown {
+    try {
+      LocalStore.open({
+        path,
+        cipher: testCipher(),
+        logger: testLogger().logger,
+        driver: 'node:sqlite',
+      })
+    } catch (error) {
+      return error
+    }
+    return null
+  }
+
+  it('từ chối mở và không ghi gì vào DB', () => {
+    const db = storeFromNewerApp()
+    const before = readFileSync(db.path)
+
+    expect(reopen(db.path)).toBeInstanceOf(Error)
+    expect(readFileSync(db.path).equals(before)).toBe(true)
+    db.cleanup()
+  })
+
+  /**
+   * Lỗi đã biết — O1. `it.fails` xanh khi lỗi còn đó; sửa xong thì gỡ `.fails`.
+   * Hiện ném `LOCAL_DB_LOCKED` ("Đóng các phiên bản Nexa khác đang chạy rồi thử lại", retryable)
+   * — sai nguyên nhân: Nexa đã giữ khoá một instance, và thử lại không bao giờ được.
+   */
+  it.fails('lỗi nói đúng nguyên nhân: bản Nexa này cũ hơn dữ liệu', () => {
+    const db = storeFromNewerApp()
+
+    const error = reopen(db.path) as { code?: string; retryable?: boolean }
+
+    expect(error.code).not.toBe('LOCAL_DB_LOCKED')
+    expect(error.retryable).toBe(false)
+    db.cleanup()
+  })
+})
