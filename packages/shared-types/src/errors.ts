@@ -45,6 +45,30 @@ export const ERROR_CODES = {
    * UPSTREAM_UNAVAILABLE sẽ khuyên người dùng "kiểm tra mạng" trong khi việc cần làm là đọc lại.
    */
   XWIKI_VERSION_CONFLICT: 'XWIKI_VERSION_CONFLICT',
+  /** Chưa cấu hình kết nối ServiceDesk Plus (URL + tên tài khoản + PAT). */
+  SDP_CONFIG_REQUIRED: 'SDP_CONFIG_REQUIRED',
+  /** SDP từ chối PAT (HTTP 401 hoặc `status_code` 4001). */
+  SDP_AUTH_FAILED: 'SDP_AUTH_FAILED',
+  /**
+   * PAT hợp lệ nhưng không có technician nào mang login name đã nhập. Mã riêng: báo "PAT sai" ở đây
+   * sẽ khiến người dùng đi thay một PAT đang đúng.
+   */
+  SDP_ACCOUNT_NOT_FOUND: 'SDP_ACCOUNT_NOT_FOUND',
+  /** Policy tổ chức chưa có `clientId`/`tenantId` cho Microsoft 365. */
+  M365_NOT_CONFIGURED: 'M365_NOT_CONFIGURED',
+  /** Chưa đăng nhập Microsoft 365, hoặc broker cần người dùng tương tác lại. */
+  M365_AUTH_REQUIRED: 'M365_AUTH_REQUIRED',
+  /** Tổ chức yêu cầu admin consent cho scope Nexa xin (AADSTS65001). */
+  M365_CONSENT_REQUIRED: 'M365_CONSENT_REQUIRED',
+  /** Conditional Access/compliance của tổ chức chặn ứng dụng (AADSTS53xxx). */
+  M365_POLICY_BLOCKED: 'M365_POLICY_BLOCKED',
+  /** Broker WAM chỉ có trên Windows. */
+  M365_UNSUPPORTED_PLATFORM: 'M365_UNSUPPORTED_PLATFORM',
+  /**
+   * Thành viên chat Teams đã đổi kể từ lúc người dùng xem preview. Tin chắc chắn CHƯA gửi — đây là
+   * cơ chế an toàn đang chạy đúng, giống `XWIKI_VERSION_CONFLICT`.
+   */
+  TEAMS_CHAT_MEMBERS_CHANGED: 'TEAMS_CHAT_MEMBERS_CHANGED',
   /** Key hợp lệ nhưng vượt hạn mức LiteLLM (§11.2). */
   LITELLM_RATE_LIMITED: 'LITELLM_RATE_LIMITED',
   /**
@@ -270,6 +294,52 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCode, ErrorMeta>> = {
     message: 'XWiki từ chối token, hoặc token đã hết hạn.',
     retryable: false,
     hint: 'Tạo token mới trong XWiki rồi cập nhật ở Cài đặt → XWiki.',
+  },
+  SDP_CONFIG_REQUIRED: {
+    message: 'Chưa cấu hình kết nối ServiceDesk Plus.',
+    retryable: false,
+    hint: 'Mở Cài đặt → ServiceDesk Plus để nhập URL máy chủ, tên tài khoản và PAT.',
+  },
+  SDP_AUTH_FAILED: {
+    message: 'ServiceDesk Plus từ chối PAT, hoặc PAT đã hết hạn.',
+    retryable: false,
+    hint: 'Tạo lại API key trong ServiceDesk Plus (Cá nhân hoá → API Key) rồi cập nhật trong Cài đặt.',
+  },
+  SDP_ACCOUNT_NOT_FOUND: {
+    message: 'PAT hợp lệ nhưng không tìm thấy technician có tên tài khoản đã nhập.',
+    retryable: false,
+    hint: 'Kiểm tra lại tên đăng nhập (login name) ServiceDesk Plus trong Cài đặt.',
+  },
+  M365_NOT_CONFIGURED: {
+    message: 'Tổ chức chưa cấu hình ứng dụng Microsoft 365 cho Nexa.',
+    retryable: false,
+    hint: 'Liên hệ IT để thêm client ID và tenant ID vào policy của Nexa.',
+  },
+  M365_AUTH_REQUIRED: {
+    message: 'Cần kết nối lại Microsoft 365.',
+    retryable: false,
+    hint: 'Mở Cài đặt → Microsoft 365 và bấm "Kết nối".',
+  },
+  M365_CONSENT_REQUIRED: {
+    message:
+      'Tổ chức yêu cầu quản trị viên cấp quyền trước khi Nexa đọc được dữ liệu Microsoft 365.',
+    retryable: false,
+    hint: 'Liên hệ IT để cấp admin consent cho ứng dụng Nexa.',
+  },
+  M365_POLICY_BLOCKED: {
+    message: 'Chính sách truy cập của tổ chức đang chặn Nexa kết nối Microsoft 365.',
+    retryable: false,
+    hint: 'Liên hệ IT: máy hoặc ứng dụng có thể chưa đạt yêu cầu tuân thủ.',
+  },
+  M365_UNSUPPORTED_PLATFORM: {
+    message: 'Kết nối Microsoft 365 chỉ hỗ trợ trên Windows.',
+    retryable: false,
+  },
+  TEAMS_CHAT_MEMBERS_CHANGED: {
+    message:
+      'Thành viên của cuộc trò chuyện đã thay đổi sau khi bạn xem bản xem trước, nên Nexa chưa gửi tin.',
+    retryable: false,
+    hint: 'Yêu cầu lại để Nexa đọc danh sách thành viên mới rồi đề xuất lại.',
   },
 
   LITELLM_RATE_LIMITED: {

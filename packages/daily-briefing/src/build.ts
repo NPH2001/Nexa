@@ -130,12 +130,13 @@ function commitmentToItem(
 
 function issueToItem(
   issue: BriefingIssueInput,
+  source: 'redmine' | 'sdp',
   todayIndex: number,
   offsetMinutes: number,
 ): BriefingItem {
   return toItem({
-    id: `redmine:${issue.key}`,
-    source: 'redmine',
+    id: `${source}:${issue.key}`,
+    source,
     title: issue.summary,
     detail: issue.statusName,
     reference: issue.key,
@@ -178,7 +179,7 @@ function compareInProgress(a: BriefingItem, b: BriefingItem): number {
 }
 
 /**
- * Dựng bản tin từ cam kết cục bộ và issue Redmine đã chuẩn hoá.
+ * Dựng bản tin từ cam kết cục bộ, issue Redmine và request ServiceDesk Plus đã chuẩn hoá.
  *
  * Hàm thuần: không đọc đồng hồ hệ thống, không gọi mạng, không ném lỗi cho dữ liệu thiếu mốc thời
  * gian — một mục không có hạn là một mục đang làm, không phải một lỗi.
@@ -191,7 +192,8 @@ export function buildBriefing(input: BriefingInput): Briefing {
 
   const items = [
     ...input.commitments.map((c) => commitmentToItem(c, todayIndex, offsetMinutes)),
-    ...input.issues.map((i) => issueToItem(i, todayIndex, offsetMinutes)),
+    ...input.issues.map((i) => issueToItem(i, 'redmine', todayIndex, offsetMinutes)),
+    ...(input.sdpRequests ?? []).map((r) => issueToItem(r, 'sdp', todayIndex, offsetMinutes)),
   ]
 
   let totalItems = 0

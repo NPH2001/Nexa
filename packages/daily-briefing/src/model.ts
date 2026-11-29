@@ -18,7 +18,7 @@
 export const BRIEFING_GROUPS = ['overdue', 'due_today', 'due_this_week', 'in_progress'] as const
 export type BriefingGroup = (typeof BRIEFING_GROUPS)[number]
 
-export const BRIEFING_SOURCES = ['commitment', 'redmine'] as const
+export const BRIEFING_SOURCES = ['commitment', 'redmine', 'sdp'] as const
 export type BriefingSource = (typeof BRIEFING_SOURCES)[number]
 
 /**
@@ -48,7 +48,7 @@ export interface BriefingReason {
 }
 
 export interface BriefingItem {
-  /** Ổn định giữa các lần dựng: `commitment:<id>` hoặc `redmine:<key>`. */
+  /** Ổn định giữa các lần dựng: `commitment:<id>`, `redmine:<key>` hoặc `sdp:<key>`. */
   readonly id: string
   readonly source: BriefingSource
   readonly title: string
@@ -120,6 +120,8 @@ export interface BriefingInput {
   readonly timeZoneOffsetMinutes: number
   readonly commitments: readonly BriefingCommitmentInput[]
   readonly issues: readonly BriefingIssueInput[]
+  /** Request ServiceDesk Plus giao cho tôi — xếp nhóm theo `due_by_time` y như issue Redmine. */
+  readonly sdpRequests?: readonly BriefingIssueInput[]
   /** Trần số mục mỗi nhóm. Phần vượt được đếm vào `truncatedCount`, không biến mất lặng lẽ. */
   readonly maxItemsPerGroup?: number
 }

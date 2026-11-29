@@ -875,6 +875,124 @@ export const MIGRATIONS: readonly Migration[] = [
       DROP TABLE IF EXISTS agents;
     `,
   },
+  {
+    version: 14,
+    name: 'case-commitment-links',
+    /**
+     * Nối cam kết với hồ sơ checklist (openspec `connect-today-commitments-and-cases`, D1/D2).
+     *
+     * Một cam kết thuộc tối đa một hồ sơ, nên quan hệ là một cột nullable chứ không phải bảng
+     * nối. Xoá hồ sơ chỉ gỡ liên kết (SET NULL): cam kết, lịch nhắc và trạng thái của nó giữ
+     * nguyên. `data_scope` là nhãn bền vững — đã từng gắn hồ sơ thì title/next action có thể chứa
+     * nội dung nghiệp vụ, kể cả sau khi gỡ liên kết. Dữ liệu cũ không có hồ sơ nên là `standard`.
+     */
+    up: `
+      ALTER TABLE commitments
+        ADD COLUMN case_id TEXT REFERENCES bank_checklist_cases(id) ON DELETE SET NULL;
+      ALTER TABLE commitments
+        ADD COLUMN data_scope TEXT NOT NULL DEFAULT 'standard'
+          CHECK (data_scope IN ('standard','internal_only'));
+      CREATE INDEX idx_commitments_profile_case ON commitments(profile_id, case_id);
+    `,
+    down: `
+      DROP INDEX IF EXISTS idx_commitments_profile_case;
+      ALTER TABLE commitments DROP COLUMN data_scope;
+      ALTER TABLE commitments DROP COLUMN case_id;
+    `,
+  },
+  {
+    version: 15,
+    name: 'sdp-connection',
+    /**
+     * Thêm loại kết nối `sdp` — ServiceDesk Plus on-prem (openspec `connect-microsoft-365-and-sdp`).
+     *
+     * Cùng cách làm với v12: SQLite không sửa được CHECK bằng ALTER TABLE, nên dựng lại
+     * `connections` và backup `credential_refs` (ON DELETE CASCADE). Microsoft 365 không có hàng ở
+     * đây: cấu hình của nó nằm trong policy, token do broker WAM giữ.
+     */
+    up: `
+      CREATE TABLE _mig15_connections AS SELECT * FROM connections;
+      CREATE TABLE _mig15_credential_refs AS SELECT * FROM credential_refs;
+
+      DROP TABLE credential_refs;
+      DROP TABLE connections;
+
+      CREATE TABLE connections (
+        id             TEXT PRIMARY KEY,
+        profile_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        type           TEXT NOT NULL CHECK (type IN ('litellm','openai','jira','confluence','mcpGateway','redmine','xwiki','sdp')),
+        base_url       TEXT NOT NULL,
+        username       TEXT,
+        enabled        INTEGER NOT NULL DEFAULT 1,
+        last_test_json TEXT,
+        created_at     TEXT NOT NULL,
+        updated_at     TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX idx_connections_profile_type ON connections(profile_id, type);
+
+      CREATE TABLE credential_refs (
+        connection_id      TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+        secret_kind        TEXT NOT NULL,
+        secure_storage_key TEXT NOT NULL,
+        created_at         TEXT NOT NULL,
+        PRIMARY KEY (connection_id, secret_kind)
+      );
+
+      INSERT INTO connections
+        (id, profile_id, type, base_url, username, enabled, last_test_json, created_at, updated_at)
+        SELECT id, profile_id, type, base_url, username, enabled, last_test_json, created_at, updated_at
+        FROM _mig15_connections;
+
+      INSERT INTO credential_refs (connection_id, secret_kind, secure_storage_key, created_at)
+        SELECT connection_id, secret_kind, secure_storage_key, created_at
+        FROM _mig15_credential_refs;
+
+      DROP TABLE _mig15_connections;
+      DROP TABLE _mig15_credential_refs;
+    `,
+    down: `
+      DELETE FROM connections WHERE type = 'sdp';
+
+      CREATE TABLE _mig15d_connections AS SELECT * FROM connections;
+      CREATE TABLE _mig15d_credential_refs AS SELECT * FROM credential_refs;
+
+      DROP TABLE credential_refs;
+      DROP TABLE connections;
+
+      CREATE TABLE connections (
+        id             TEXT PRIMARY KEY,
+        profile_id     TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        type           TEXT NOT NULL CHECK (type IN ('litellm','openai','jira','confluence','mcpGateway','redmine','xwiki')),
+        base_url       TEXT NOT NULL,
+        username       TEXT,
+        enabled        INTEGER NOT NULL DEFAULT 1,
+        last_test_json TEXT,
+        created_at     TEXT NOT NULL,
+        updated_at     TEXT NOT NULL
+      );
+      CREATE UNIQUE INDEX idx_connections_profile_type ON connections(profile_id, type);
+
+      CREATE TABLE credential_refs (
+        connection_id      TEXT NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
+        secret_kind        TEXT NOT NULL,
+        secure_storage_key TEXT NOT NULL,
+        created_at         TEXT NOT NULL,
+        PRIMARY KEY (connection_id, secret_kind)
+      );
+
+      INSERT INTO connections
+        (id, profile_id, type, base_url, username, enabled, last_test_json, created_at, updated_at)
+        SELECT id, profile_id, type, base_url, username, enabled, last_test_json, created_at, updated_at
+        FROM _mig15d_connections;
+
+      INSERT INTO credential_refs (connection_id, secret_kind, secure_storage_key, created_at)
+        SELECT connection_id, secret_kind, secure_storage_key, created_at
+        FROM _mig15d_credential_refs;
+
+      DROP TABLE _mig15d_connections;
+      DROP TABLE _mig15d_credential_refs;
+    `,
+  },
 ]
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

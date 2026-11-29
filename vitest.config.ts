@@ -18,6 +18,8 @@ const WORKSPACE_PACKAGES = [
   'mcp-client',
   'atlassian-mcp-manager',
   'work-mcp-servers',
+  'servicedesk-plus',
+  'microsoft-graph',
   'connection-config',
   'daily-briefing',
   'document-checklist',

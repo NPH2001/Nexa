@@ -570,6 +570,7 @@ export class ChatController {
             ? createCommitmentToolRegistry({
                 profileId: this.services.profileId,
                 conversationId,
+                externalProvider: isExternalProvider(params.modelProvider),
                 commitments: this.services.commitments,
                 activity: this.services.activity,
                 logger: this.services.logger,
@@ -637,6 +638,7 @@ export class ChatController {
                   commitment.status === 'blocked' ? ('blocked' as const) : ('active' as const),
                 dueAt: commitment.dueAt,
                 checkInAt: commitment.checkInAt,
+                dataScope: commitment.dataScope,
               }))
           : []
 

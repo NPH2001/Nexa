@@ -1,6 +1,10 @@
 import type { ChatContentPart, ChatMessage } from '@nexa/llm-client'
 import { estimateTokens, type ProcessedDocument } from '@nexa/document-processor'
-import { EXPAND_TOOLS_TOOL_NAME, type MessageRole } from '@nexa/shared-types'
+import {
+  EXPAND_TOOLS_TOOL_NAME,
+  type CommitmentDataScope,
+  type MessageRole,
+} from '@nexa/shared-types'
 
 /**
  * Dựng context gửi cho model (§7.1 bước 4, §7.2 bước 5).
@@ -65,6 +69,8 @@ export interface CommitmentContextItem {
   readonly status: 'active' | 'blocked'
   readonly dueAt: string | null
   readonly checkInAt: string | null
+  /** Chỉ để runtime lọc trước provider ngoài; không đi vào prompt. */
+  readonly dataScope: CommitmentDataScope
 }
 
 /** Một item tri thức đã xác nhận, rút gọn cho context. */

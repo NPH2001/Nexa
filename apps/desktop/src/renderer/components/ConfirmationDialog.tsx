@@ -233,6 +233,12 @@ function targetSystemLabel(targetSystem: ToolPreview['targetSystem']): string {
       return 'Redmine'
     case 'xwiki':
       return 'XWiki'
+    case 'outlook':
+      return 'Outlook'
+    case 'teams':
+      return 'Microsoft Teams'
+    case 'sdp':
+      return 'ServiceDesk Plus'
     case 'local':
       return 'Dữ liệu trên máy bạn'
   }

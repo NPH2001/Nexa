@@ -8,6 +8,8 @@ import {
 } from '@nexa/shared-types'
 import { buildToolRegistry } from '@nexa/atlassian-mcp-manager'
 import { buildRedmineTools, buildXwikiTools } from '@nexa/work-mcp-servers'
+import { buildSdpTools } from '@nexa/servicedesk-plus'
+import { buildGraphTools } from '@nexa/microsoft-graph'
 import { clampPreset } from './tool-preset-selector.js'
 
 /**
@@ -24,6 +26,8 @@ const registry = [
   }),
   ...buildRedmineTools('https://redmine.internal'),
   ...buildXwikiTools('https://wiki.internal'),
+  ...buildSdpTools('https://sdp.internal'),
+  ...buildGraphTools(),
 ]
 
 /** Tập cờ mà registry THẬT SỰ dùng — nguồn sự thật, không phải danh sách viết tay. */
@@ -78,6 +82,8 @@ describe('ADR 0009 — quan hệ bao hàm giữa các preset', () => {
     expect(chuaTrong('confluence-read', 'confluence-full')).toBe(true)
     expect(chuaTrong('redmine-read', 'redmine-full')).toBe(true)
     expect(chuaTrong('xwiki-read', 'xwiki-full')).toBe(true)
+    expect(chuaTrong('m365-read', 'm365-full')).toBe(true)
+    expect(chuaTrong('sdp-read', 'sdp-full')).toBe(true)
   })
 
   it('preset read không chứa cờ nào của tool ghi', () => {
@@ -89,6 +95,8 @@ describe('ADR 0009 — quan hệ bao hàm giữa các preset', () => {
       'confluence-read',
       'redmine-read',
       'xwiki-read',
+      'm365-read',
+      'sdp-read',
       'all-read',
     ] as const) {
       for (const flag of TOOL_PRESET_FLAGS[preset]) {
@@ -97,13 +105,15 @@ describe('ADR 0009 — quan hệ bao hàm giữa các preset', () => {
     }
   })
 
-  it('`all-read` là hợp của bốn preset read', () => {
+  it('`all-read` là hợp của sáu preset read', () => {
     expect(flagsOf('all-read')).toEqual(
       new Set([
         ...TOOL_PRESET_FLAGS['jira-read'],
         ...TOOL_PRESET_FLAGS['confluence-read'],
         ...TOOL_PRESET_FLAGS['redmine-read'],
         ...TOOL_PRESET_FLAGS['xwiki-read'],
+        ...TOOL_PRESET_FLAGS['m365-read'],
+        ...TOOL_PRESET_FLAGS['sdp-read'],
       ]),
     )
   })
@@ -118,7 +128,8 @@ describe('ADR 0009 — quan hệ bao hàm giữa các preset', () => {
     // Con số này là một cam kết thiết kế, không phải chi tiết cài đặt: xem ADR 0009. Tăng nó
     // nghĩa là tăng số prefix mà prompt cache phải giữ, nên phải là quyết định có ý thức.
     // 6 → 10 ở ADR 0010 (thêm read/full cho Redmine và XWiki).
-    expect(TOOL_PRESETS).toHaveLength(10)
+    // 10 → 14 ở ADR 0012 (thêm read/full cho Microsoft 365 và ServiceDesk Plus).
+    expect(TOOL_PRESETS).toHaveLength(14)
   })
 })
 

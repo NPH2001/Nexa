@@ -1701,22 +1701,22 @@ test.describe('E2E — bàn phím và màu giao diện (openspec add-ui-ux-refre
   })
 })
 
-test.describe('E2E — không gian Nghiệp vụ (BA)', () => {
-  /**
-   * Cờ `baWorkbench` mặc định TẮT — bật qua đúng ô người dùng bấm, không đi đường tắt IPC.
-   *
-   * Dùng `click()` rồi assert chứ không dùng `check()`: ô này là controlled checkbox, trạng thái
-   * chỉ đổi sau khi IPC lưu xong và App nhận lại settings mới. `check()` khẳng định trạng thái
-   * ngay sau cú click nên nó thua cuộc đua đó.
-   */
-  async function enableBaWorkbench(h: Harness): Promise<void> {
-    await h.page.getByRole('tab', { name: 'Dữ liệu & quyền riêng tư' }).click()
-    const toggle = h.page.getByLabel('Bật không gian Nghiệp vụ')
-    await toggle.click()
-    await expect(toggle).toBeChecked()
-    await h.page.getByRole('button', { name: 'Quay lại hội thoại' }).click()
-  }
+/**
+ * Cờ `baWorkbench` mặc định TẮT — bật qua đúng ô người dùng bấm, không đi đường tắt IPC.
+ *
+ * Dùng `click()` rồi assert chứ không dùng `check()`: ô này là controlled checkbox, trạng thái
+ * chỉ đổi sau khi IPC lưu xong và App nhận lại settings mới. `check()` khẳng định trạng thái
+ * ngay sau cú click nên nó thua cuộc đua đó.
+ */
+async function enableBaWorkbench(h: Harness): Promise<void> {
+  await h.page.getByRole('tab', { name: 'Dữ liệu & quyền riêng tư' }).click()
+  const toggle = h.page.getByLabel('Bật không gian Nghiệp vụ')
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await h.page.getByRole('button', { name: 'Quay lại hội thoại' }).click()
+}
 
+test.describe('E2E — không gian Nghiệp vụ (BA)', () => {
   test('đích Nghiệp vụ chỉ hiện khi cờ được bật', async () => {
     const h = await launch()
     try {
@@ -1887,6 +1887,207 @@ test.describe('E2E — không gian Nghiệp vụ (BA)', () => {
       await expect(card).toContainText('Chờ xác nhận')
       await card.getByRole('button', { name: 'Xác nhận' }).click()
       await expect(card).toContainText('Đã xác nhận')
+    } finally {
+      await h.close()
+    }
+  })
+})
+
+test.describe('E2E — nối Hôm nay, cam kết và hồ sơ (openspec connect-today-commitments-and-cases)', () => {
+  async function createCase(h: Harness, title: string): Promise<void> {
+    await h.page.getByRole('button', { name: 'Nghiệp vụ' }).click()
+    await h.page.getByRole('tab', { name: 'Hồ sơ' }).click()
+    await h.page.getByLabel('Tên hồ sơ').fill(title)
+    await h.page.getByRole('button', { name: 'Tạo hồ sơ' }).click()
+    await expect(h.page.getByRole('heading', { name: title, level: 3 })).toBeVisible()
+  }
+
+  async function openCase(h: Harness, title: string): Promise<void> {
+    await h.page.getByRole('button', { name: 'Nghiệp vụ' }).click()
+    await h.page.getByRole('tab', { name: 'Hồ sơ' }).click()
+    await h.page
+      .getByRole('list', { name: 'Danh sách hồ sơ' })
+      .getByRole('button', { name: new RegExp(title) })
+      .click()
+    await expect(h.page.getByRole('heading', { name: title, level: 3 })).toBeVisible()
+  }
+
+  const caseWork = (h: Harness) => h.page.getByRole('region', { name: 'Công việc của hồ sơ' })
+
+  test('hồ sơ → cam kết → Hôm nay → đúng hồ sơ → hoàn thành → mở lại → restart', async () => {
+    const first = await launch()
+    let userDataDir = first.userDataDir
+    try {
+      await enableBaWorkbench(first)
+      await createCase(first, 'KYC Nguyễn Văn A')
+
+      await caseWork(first).getByRole('button', { name: 'Thêm cam kết' }).click()
+      await caseWork(first)
+        .getByLabel(/Kết quả muốn đạt/)
+        .fill('Bổ sung sao kê lương 3 tháng')
+      await caseWork(first).getByRole('button', { name: 'Lưu cam kết' }).click()
+      await expect(first.page.getByText('Đã tạo cam kết cho hồ sơ.')).toBeVisible()
+      await expect(caseWork(first).getByRole('list', { name: 'Công việc đang mở' })).toContainText(
+        'Bổ sung sao kê lương 3 tháng',
+      )
+
+      await first.page.getByRole('button', { name: 'Hôm nay' }).click()
+      const briefing = first.page.getByRole('region', { name: 'Việc cần làm' })
+      const item = briefing.locator('.today-briefing-item').filter({ hasText: 'Bổ sung sao kê' })
+      await expect(item).toHaveCount(1)
+      await item.getByRole('button', { name: 'Mở hồ sơ “KYC Nguyễn Văn A”' }).click()
+
+      await expect(
+        first.page.getByRole('heading', { name: 'KYC Nguyễn Văn A', level: 3 }),
+      ).toBeVisible()
+      await caseWork(first)
+        .getByRole('list', { name: 'Công việc đang mở' })
+        .getByRole('button', { name: 'Hoàn thành' })
+        .click()
+      await expect(first.page.getByText('Đã hoàn thành cam kết.')).toBeVisible()
+      // Hoàn thành việc không đổi trạng thái hồ sơ.
+      await expect(first.page.getByText(/bản nháp/).first()).toBeVisible()
+
+      await first.page.getByRole('button', { name: '← Quay lại Hôm nay' }).click()
+      await expect(briefing.getByText('Bổ sung sao kê lương 3 tháng')).toHaveCount(0)
+
+      await openCase(first, 'KYC Nguyễn Văn A')
+      await caseWork(first)
+        .getByText(/Đã hoàn thành \(1\)/)
+        .click()
+      await caseWork(first).getByRole('button', { name: 'Mở lại' }).click()
+      await expect(first.page.getByText('Đã mở lại cam kết.')).toBeVisible()
+
+      await first.page.getByRole('button', { name: 'Hôm nay' }).click()
+      await expect(item).toHaveCount(1)
+
+      userDataDir = first.userDataDir
+      await first.app.close()
+      first.litellm.kill('SIGTERM')
+    } catch (error) {
+      await first.close()
+      throw error
+    }
+
+    const second = await electron.launch({
+      args: [DESKTOP, `--user-data-dir=${userDataDir}`, '--no-sandbox'],
+      env: electronEnvironment(),
+    })
+    try {
+      const page = await second.firstWindow()
+      await page.waitForLoadState('domcontentloaded')
+      await page.getByRole('button', { name: 'Hôm nay' }).click()
+      const item = page
+        .getByRole('region', { name: 'Việc cần làm' })
+        .locator('.today-briefing-item')
+        .filter({ hasText: 'Bổ sung sao kê' })
+      await item.getByRole('button', { name: 'Mở hồ sơ “KYC Nguyễn Văn A”' }).click()
+      await expect(page.getByRole('heading', { name: 'KYC Nguyễn Văn A', level: 3 })).toBeVisible()
+    } finally {
+      await second.close()
+      rmSync(userDataDir, { recursive: true, force: true })
+    }
+  })
+
+  test('gắn/chuyển/gỡ, xoá hồ sơ giữ cam kết, huỷ bản nháp và tắt/bật tính năng', async () => {
+    const h = await launch()
+    try {
+      await enableBaWorkbench(h)
+      await createCase(h, 'Hồ sơ A')
+      await createCase(h, 'Hồ sơ B')
+
+      // Huỷ bản nháp không lưu gì.
+      await caseWork(h).getByRole('button', { name: 'Thêm cam kết' }).click()
+      await caseWork(h)
+        .getByLabel(/Kết quả muốn đạt/)
+        .fill('Bản nháp bị huỷ')
+      await caseWork(h).getByRole('button', { name: 'Huỷ' }).click()
+      await expect(caseWork(h).getByText('Hồ sơ chưa có công việc nào đang mở.')).toBeVisible()
+
+      // Cam kết thường, tạo ở Mục tiêu.
+      await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
+      await h.page.getByLabel(/Kết quả muốn đạt/).fill('Gọi lại khách hàng')
+      await h.page.getByRole('button', { name: 'Tạo cam kết' }).click()
+      await expect(h.page.getByText('Đã tạo cam kết.')).toBeVisible()
+      await expect(h.page.getByText('Bản nháp bị huỷ')).toHaveCount(0)
+
+      // Gắn vào A.
+      await openCase(h, 'Hồ sơ A')
+      await caseWork(h).getByRole('button', { name: 'Gắn cam kết có sẵn' }).click()
+      await caseWork(h).getByLabel('Cam kết').selectOption({ label: 'Gọi lại khách hàng' })
+      await expect(caseWork(h).getByText(/Sẽ gắn vào hồ sơ “Hồ sơ A”/)).toBeVisible()
+      await caseWork(h).getByRole('button', { name: 'Lưu liên kết' }).click()
+      await expect(h.page.getByText('Đã gắn cam kết vào hồ sơ.')).toBeVisible()
+
+      // Chuyển sang B: thấy hồ sơ cũ/mới trước khi lưu.
+      await openCase(h, 'Hồ sơ B')
+      await caseWork(h).getByRole('button', { name: 'Gắn cam kết có sẵn' }).click()
+      await caseWork(h)
+        .getByLabel('Cam kết')
+        .selectOption({ label: 'Gọi lại khách hàng — đang ở “Hồ sơ A”' })
+      await expect(
+        caseWork(h).getByText('Sẽ chuyển từ hồ sơ “Hồ sơ A” sang “Hồ sơ B”.'),
+      ).toBeVisible()
+      await caseWork(h).getByRole('button', { name: 'Lưu liên kết' }).click()
+      await expect(caseWork(h).getByRole('list', { name: 'Công việc đang mở' })).toContainText(
+        'Gọi lại khách hàng',
+      )
+      await openCase(h, 'Hồ sơ A')
+      await expect(caseWork(h).getByText('Hồ sơ chưa có công việc nào đang mở.')).toBeVisible()
+
+      // Gỡ khỏi B: cam kết còn, nhãn nội bộ còn.
+      await openCase(h, 'Hồ sơ B')
+      await caseWork(h).getByRole('button', { name: 'Gỡ khỏi hồ sơ' }).click()
+      await expect(h.page.getByText(/Đã gỡ cam kết khỏi hồ sơ/)).toBeVisible()
+      await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
+      const card = h.page.locator('.goal-card').filter({ hasText: 'Gọi lại khách hàng' })
+      await expect(card.getByText('Chỉ dùng nội bộ')).toBeVisible()
+      await expect(card.getByText('Hồ sơ', { exact: true })).toHaveCount(0)
+
+      // Gắn lại B rồi xoá B: hộp thoại nói cam kết được giữ; sau xoá cam kết vẫn còn.
+      await openCase(h, 'Hồ sơ B')
+      await caseWork(h).getByRole('button', { name: 'Gắn cam kết có sẵn' }).click()
+      await caseWork(h).getByLabel('Cam kết').selectOption({ label: 'Gọi lại khách hàng' })
+      await caseWork(h).getByRole('button', { name: 'Lưu liên kết' }).click()
+      await expect(caseWork(h).getByRole('list', { name: 'Công việc đang mở' })).toContainText(
+        'Gọi lại khách hàng',
+      )
+      await h.page.getByRole('button', { name: 'Xoá hồ sơ' }).click()
+      const dialog = h.page.getByRole('alertdialog', { name: 'Xoá hồ sơ kiểm chứng từ?' })
+      await expect(dialog).toContainText('1 cam kết liên kết được giữ lại')
+      await dialog.getByRole('button', { name: 'Xoá hồ sơ' }).click()
+      await expect(h.page.getByText('Đã xoá hồ sơ kiểm chứng từ.')).toBeVisible()
+
+      await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
+      await expect(card).toBeVisible()
+      await expect(card.getByText('Hồ sơ', { exact: true })).toHaveCount(0)
+
+      // Gắn vào A rồi tắt tính năng: Mục tiêu bỏ metadata hồ sơ, quản lý cam kết vẫn được.
+      await openCase(h, 'Hồ sơ A')
+      await caseWork(h).getByRole('button', { name: 'Gắn cam kết có sẵn' }).click()
+      await caseWork(h).getByLabel('Cam kết').selectOption({ label: 'Gọi lại khách hàng' })
+      await caseWork(h).getByRole('button', { name: 'Lưu liên kết' }).click()
+      await expect(h.page.getByText('Đã gắn cam kết vào hồ sơ.')).toBeVisible()
+
+      await h.page.getByRole('button', { name: 'Cài đặt' }).click()
+      await h.page.getByRole('tab', { name: 'Dữ liệu & quyền riêng tư' }).click()
+      const toggle = h.page.getByLabel('Bật không gian Nghiệp vụ')
+      await toggle.click()
+      await expect(toggle).not.toBeChecked()
+      await h.page.getByRole('button', { name: 'Quay lại hội thoại' }).click()
+      await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
+      await expect(card).toBeVisible()
+      await expect(card.getByText('Hồ sơ', { exact: true })).toHaveCount(0)
+
+      // Bật lại: liên kết còn trong DB được tải lại, không sinh thêm cam kết.
+      await h.page.getByRole('button', { name: 'Cài đặt' }).click()
+      await h.page.getByRole('tab', { name: 'Dữ liệu & quyền riêng tư' }).click()
+      await toggle.click()
+      await expect(toggle).toBeChecked()
+      await h.page.getByRole('button', { name: 'Quay lại hội thoại' }).click()
+      await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
+      await expect(card.getByRole('button', { name: 'Hồ sơ A' })).toBeVisible()
+      await expect(h.page.locator('.goal-card')).toHaveCount(1)
     } finally {
       await h.close()
     }

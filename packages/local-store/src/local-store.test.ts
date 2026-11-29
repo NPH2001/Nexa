@@ -975,6 +975,55 @@ describe('migration v2 — nâng cấp từ một DB v1 có dữ liệu', () => 
     expect(() => insert('khong-ton-tai')).toThrow()
   })
 
+  it('migration v15 mở CHECK cho sdp và giữ nguyên kết nối + credential_refs có sẵn', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'nexa-v15-'))
+    const open = (): LocalStore =>
+      LocalStore.open({
+        path: join(dir, 'nexa.db'),
+        cipher: testCipher(),
+        logger: testLogger().logger,
+        driver: 'node:sqlite',
+      })
+    const sdpInput = {
+      type: 'sdp' as const,
+      baseUrl: 'https://sdp.internal',
+      username: 'tech.one',
+      enabled: true,
+      credentialRef: 'secure://nexa/sdp',
+    }
+    try {
+      const before = open()
+      const profileId = new ProfileRepository(before).ensure('test:account', 'Tester').id
+      before.rollbackTo(14)
+      const kept = new ConfigRepository(before).upsertConnection(profileId, {
+        type: 'redmine',
+        baseUrl: 'https://redmine.internal',
+        username: null,
+        enabled: true,
+        credentialRef: 'secure://nexa/redmine',
+      })
+      expect(() => new ConfigRepository(before).upsertConnection(profileId, sdpInput)).toThrow()
+      before.close()
+
+      // Mở lại = chạy migration thật từ v14 lên bản mới nhất, đúng như máy đã cài.
+      const after = open()
+      const repo = new ConfigRepository(after)
+      expect(repo.findConnection(profileId, 'redmine')).toMatchObject({
+        id: kept.id,
+        baseUrl: 'https://redmine.internal',
+        hasCredential: true,
+      })
+      expect(repo.upsertConnection(profileId, sdpInput).username).toBe('tech.one')
+
+      after.rollbackTo(14)
+      expect(repo.findConnection(profileId, 'sdp')).toBeNull()
+      expect(repo.findConnection(profileId, 'redmine')?.id).toBe(kept.id)
+      after.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('cùng model id ở hai provider là hai bản ghi khác nhau', () => {
     ctx = makeTempStore()
     const repo = new ConfigRepository(ctx.store)

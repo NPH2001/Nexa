@@ -98,12 +98,30 @@ describe('danh mục Redmine đối chiếu với server thật', () => {
   })
 
   it('mức rủi ro và cờ của tool ghi đúng design D3', () => {
-    expect(byName('redmine_create_issue')).toMatchObject({ riskLevel: 'WRITE_LOW', requiredFeature: 'redmineWrite' })
-    expect(byName('redmine_add_issue_comment')).toMatchObject({ riskLevel: 'WRITE_LOW', requiredFeature: 'redmineWrite' })
-    expect(byName('redmine_log_time')).toMatchObject({ riskLevel: 'WRITE_LOW', requiredFeature: 'redmineWrite' })
-    expect(byName('redmine_create_issue_relation')).toMatchObject({ riskLevel: 'WRITE_LOW', requiredFeature: 'redmineWrite' })
-    expect(byName('redmine_add_watcher')).toMatchObject({ riskLevel: 'WRITE_LOW', requiredFeature: 'redmineWrite' })
-    expect(byName('redmine_update_issue')).toMatchObject({ riskLevel: 'WRITE_HIGH', requiredFeature: 'redmineUpdate' })
+    expect(byName('redmine_create_issue')).toMatchObject({
+      riskLevel: 'WRITE_LOW',
+      requiredFeature: 'redmineWrite',
+    })
+    expect(byName('redmine_add_issue_comment')).toMatchObject({
+      riskLevel: 'WRITE_LOW',
+      requiredFeature: 'redmineWrite',
+    })
+    expect(byName('redmine_log_time')).toMatchObject({
+      riskLevel: 'WRITE_LOW',
+      requiredFeature: 'redmineWrite',
+    })
+    expect(byName('redmine_create_issue_relation')).toMatchObject({
+      riskLevel: 'WRITE_LOW',
+      requiredFeature: 'redmineWrite',
+    })
+    expect(byName('redmine_add_watcher')).toMatchObject({
+      riskLevel: 'WRITE_LOW',
+      requiredFeature: 'redmineWrite',
+    })
+    expect(byName('redmine_update_issue')).toMatchObject({
+      riskLevel: 'WRITE_HIGH',
+      requiredFeature: 'redmineUpdate',
+    })
     for (const d of registry.filter((t) => t.riskLevel !== 'READ')) {
       expect(d.buildPreview, d.name).toBeDefined()
     }
@@ -156,7 +174,12 @@ describe('phân loại lỗi Redmine', () => {
 
 describe('kết quả Redmine', () => {
   it('get_current_user: login lấy được, api_key KHÔNG bao giờ tới model', async () => {
-    const raw = JSON.stringify({ id: 7, login: 'tester', api_key: 'SECRET-KEY-VALUE', firstname: 'T' })
+    const raw = JSON.stringify({
+      id: 7,
+      login: 'tester',
+      api_key: 'SECRET-KEY-VALUE',
+      firstname: 'T',
+    })
     expect(await identifyRedmineUser(() => Promise.resolve(raw))).toBe('tester')
 
     const summary = byName('redmine_get_current_user').summarizeResult?.(raw)
@@ -198,7 +221,9 @@ describe('preview ghi Redmine', () => {
       { issue_id: 123, status_id: 5, due_date: '2026-12-01' },
       ctx(() =>
         Promise.resolve(
-          JSON.stringify({ issue: { id: 123, status: { id: 2, name: 'In Progress' }, due_date: '2026-11-20' } }),
+          JSON.stringify({
+            issue: { id: 123, status: { id: 2, name: 'In Progress' }, due_date: '2026-11-20' },
+          }),
         ),
       ),
     )
@@ -235,7 +260,10 @@ describe('preview ghi Redmine', () => {
         },
       },
     )
-    expect(result).toEqual({ matches: [{ key: '#77', url: '', summary: 'Việc mới' }], inconclusive: false })
+    expect(result).toEqual({
+      matches: [{ key: '#77', url: '', summary: 'Việc mới' }],
+      inconclusive: false,
+    })
     expect(calls[0]).toMatchObject({
       name: 'redmine_search_issues',
       input: { author_id: 'me', subject: '~Việc mới', project_id: '9' },

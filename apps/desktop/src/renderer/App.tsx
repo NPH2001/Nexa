@@ -41,6 +41,12 @@ export type View = 'today' | 'goals' | 'activity' | 'ba' | 'agents' | 'chat' | '
 
 const TITLE_LIMIT = 60
 
+/**
+ * Đích điều hướng tới một bản ghi cụ thể (openspec `connect-today-commitments-and-cases`, D4).
+ * Chỉ sống trong bộ nhớ — không có id hay nội dung hồ sơ nào đi vào URL.
+ */
+type NavFocus = { kind: 'commitment'; id: string } | { kind: 'case'; id: string }
+
 type PendingDeletion =
   { kind: 'conversation'; id: string; title: string } | { kind: 'message'; id: string }
 
@@ -53,7 +59,9 @@ function deriveTitleFromMessage(content: string): string {
 
 export function App(): React.JSX.Element {
   const [view, setView] = useState<View>('today')
-  const [settingsInitialTab, setSettingsInitialTab] = useState<'litellm' | 'memory' | 'data'>('litellm')
+  const [settingsInitialTab, setSettingsInitialTab] = useState<'litellm' | 'memory' | 'data'>(
+    'litellm',
+  )
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
@@ -68,11 +76,36 @@ export function App(): React.JSX.Element {
   const [booting, setBooting] = useState(true)
   const [pendingDeletion, setPendingDeletion] = useState<PendingDeletion | null>(null)
   const [deleting, setDeleting] = useState(false)
+  const [focus, setFocus] = useState<NavFocus | null>(null)
+  // Origin = Hôm nay: còn giữ vị trí cuộn để quay lại đúng chỗ.
+  const [todayReturn, setTodayReturn] = useState<{ scrollTop: number } | null>(null)
+  const [todayRestore, setTodayRestore] = useState<number | null>(null)
 
   const toastSeq = useRef(0)
   const activeIdRef = useRef<string | null>(null)
   const messageLoadSequence = useRef(0)
   const completedChatRequests = useRef(new Set<string>())
+
+  /** Điều hướng thường (sidebar, phím tắt, thông báo) bỏ mọi ngữ cảnh "mở từ Hôm nay". */
+  const changeView = useCallback((next: View) => {
+    setFocus(null)
+    setTodayReturn(null)
+    setTodayRestore(null)
+    setView(next)
+  }, [])
+
+  const openFromToday = (target: NavFocus, scrollTop: number): void => {
+    setFocus(target)
+    setTodayReturn({ scrollTop })
+    setView(target.kind === 'case' ? 'ba' : 'goals')
+  }
+
+  const backToToday = (): void => {
+    setTodayRestore(todayReturn?.scrollTop ?? null)
+    setFocus(null)
+    setTodayReturn(null)
+    setView('today')
+  }
 
   const setActiveConversation = useCallback((id: string | null) => {
     activeIdRef.current = id
@@ -289,7 +322,7 @@ export function App(): React.JSX.Element {
 
       // Main đã khôi phục/focus cửa sổ trước khi gửi event này; ở đây chỉ còn việc đổi đích.
       // Không có xác nhận nào cần hỏi: người dùng vừa tự bấm vào thông báo hoặc menu tray.
-      events.onNavigate((event) => setView(event.view)),
+      events.onNavigate((event) => changeView(event.view)),
 
       // §18.2: bản cập nhật không bắt buộc thì chỉ thông báo. Trường hợp bắt buộc hoặc bản
       // đang chạy bị thu hồi do main process chặn thẳng bằng dialog rồi đóng app.
@@ -305,7 +338,7 @@ export function App(): React.JSX.Element {
     return () => {
       for (const off of unsubscribers) off()
     }
-  }, [finishChatActivity, loadMessages, pushToast, refreshConversations])
+  }, [changeView, finishChatActivity, loadMessages, pushToast, refreshConversations])
 
   // ── Hành động ─────────────────────────────────────────────────────────
 
@@ -359,10 +392,10 @@ export function App(): React.JSX.Element {
         return
       case 'open-settings':
         setSettingsInitialTab('litellm')
-        setView('settings')
+        changeView('settings')
         return
       case 'view':
-        setView(action.view)
+        changeView(action.view)
         return
     }
   }, settings?.features.baWorkbench === true)
@@ -563,7 +596,7 @@ export function App(): React.JSX.Element {
         }}
         onChangeView={(nextView) => {
           if (nextView === 'settings') setSettingsInitialTab('litellm')
-          setView(nextView)
+          changeView(nextView)
         }}
         onError={reportError}
       />
@@ -583,9 +616,15 @@ export function App(): React.JSX.Element {
         {view === 'today' ? (
           <TodayView
             conversations={conversations}
+            baEnabled={settings?.features.baWorkbench === true}
+            restoreScrollTop={todayRestore}
             onOpenConversation={(id) => void selectConversation(id)}
             onCreateConversation={() => void createConversation()}
-            onOpenGoals={() => setView('goals')}
+            onOpenGoals={() => changeView('goals')}
+            onOpenCommitment={(id, scrollTop) =>
+              openFromToday({ kind: 'commitment', id }, scrollTop)
+            }
+            onOpenCase={(id, scrollTop) => openFromToday({ kind: 'case', id }, scrollTop)}
             onOpenSettings={() => {
               setSettingsInitialTab('memory')
               setView('settings')
@@ -595,7 +634,15 @@ export function App(): React.JSX.Element {
         ) : view === 'goals' ? (
           <GoalPanel
             conversations={conversations}
+            baEnabled={settings?.features.baWorkbench === true}
+            focusCommitmentId={focus?.kind === 'commitment' ? focus.id : null}
             onOpenConversation={(id) => void selectConversation(id)}
+            onOpenCase={(id) => {
+              // Mở hồ sơ từ Mục tiêu giữ origin Hôm nay nếu người dùng đã đi từ đó tới.
+              setFocus({ kind: 'case', id })
+              setView('ba')
+            }}
+            onBack={todayReturn === null ? null : backToToday}
             onError={reportError}
             onToast={pushToast}
           />
@@ -604,6 +651,10 @@ export function App(): React.JSX.Element {
         ) : view === 'ba' ? (
           <BaWorkbenchView
             enabled={settings?.features.baWorkbench === true}
+            conversations={conversations}
+            focusCaseId={focus?.kind === 'case' ? focus.id : null}
+            onBack={todayReturn === null ? null : backToToday}
+            onOpenToday={() => changeView('today')}
             onOpenSettings={() => {
               setSettingsInitialTab('data')
               setView('settings')

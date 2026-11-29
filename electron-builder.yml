@@ -20,6 +20,9 @@ files:
   # Dependency được hoist lên node_modules của workspace root.
   - ../../node_modules/mammoth/**/*
   - ../../node_modules/pdfjs-dist/**/*
+  # Module native của broker WAM Microsoft 365 (MSAL JS đã nằm trong bundle main).
+  - ../../node_modules/keytar/**/*
+  - ../../node_modules/@azure/msal-node-runtime/**/*
   # Loại rác không cần trong bộ cài.
   - '!**/*.map'
   - '!**/test/**'
@@ -46,9 +49,14 @@ asar: true
 # cho tới khi giá trị được review, thay vì âm thầm giữ default không được đặt tên.
 afterPack: ./scripts/after-pack-fuses.mjs
 
-# Không còn native module nào trong bộ cài, nên không cần rebuild và không cần asarUnpack.
 # SQLite dùng `node:sqlite` có sẵn trong Node 24 của Electron 43 — xem ADR 0003.
+# Native module duy nhất là của broker WAM (`@azure/msal-node-runtime`, `keytar`). Cả hai là N-API
+# (ABI ổn định giữa Node và Electron) và có bản dựng sẵn cho Windows, nên vẫn không cần rebuild.
+# Chúng phải nằm ngoài asar: Windows chỉ LoadLibrary được file thật trên đĩa (.node, msalruntime.dll).
 npmRebuild: false
+asarUnpack:
+  - '**/*.node'
+  - '**/msalruntime.dll'
 
 win:
   # §21: "Cài và gỡ trên Windows không cần quyền admin nếu chính sách cho phép" — NSIS per-user.

@@ -526,7 +526,11 @@ describe('ConnectionService — Redmine và XWiki (ADR 0010)', () => {
       logger: base.logger,
       testAtlassian: (type) => {
         tested.push(type)
-        return Promise.resolve({ ok: true, checkedAt: new Date().toISOString(), detail: `ok ${type}` })
+        return Promise.resolve({
+          ok: true,
+          checkedAt: new Date().toISOString(),
+          detail: `ok ${type}`,
+        })
       },
     })
     return { ...base, connections }
@@ -537,7 +541,10 @@ describe('ConnectionService — Redmine và XWiki (ADR 0010)', () => {
     for (const type of ['redmine', 'xwiki'] as const) {
       const saved = connections.save({
         type,
-        baseUrl: type === 'redmine' ? 'https://redmine.internal' : 'https://wiki.internal/rest/wikis/xwiki/aiLLM/mcp',
+        baseUrl:
+          type === 'redmine'
+            ? 'https://redmine.internal'
+            : 'https://wiki.internal/rest/wikis/xwiki/aiLLM/mcp',
         username: 'bi-bo-qua',
         secret: `${type}-fake-secret-0123456789`,
         enabled: true,
@@ -582,5 +589,30 @@ describe('ConnectionService — Redmine và XWiki (ADR 0010)', () => {
         enabled: true,
       }),
     ).toThrow(expect.objectContaining({ code: 'INVALID_URL' }))
+  })
+
+  it('ServiceDesk Plus: giữ tên tài khoản, bắt HTTPS, chưa cấu hình ⇒ SDP_CONFIG_REQUIRED', async () => {
+    const tested: string[] = []
+    const { connections } = withTester(tested)
+    expect((await connections.test('sdp')).errorCode).toBe(ERROR_CODES.SDP_CONFIG_REQUIRED)
+    expect(() =>
+      connections.save({
+        type: 'sdp',
+        baseUrl: 'http://sdp.internal',
+        username: 'tech.one',
+        secret: 'sdp-fake-pat-0123456789',
+        enabled: true,
+      }),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_URL' }))
+    const saved = connections.save({
+      type: 'sdp',
+      baseUrl: 'https://sdp.internal',
+      username: 'tech.one',
+      secret: 'sdp-fake-pat-0123456789',
+      enabled: true,
+    })
+    expect(saved.username).toBe('tech.one')
+    expect(await connections.test('sdp')).toMatchObject({ ok: true, detail: 'ok sdp' })
+    expect(tested).toEqual(['sdp'])
   })
 })

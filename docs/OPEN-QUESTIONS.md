@@ -951,7 +951,13 @@ TCVN3 nếu tổ chức còn lưu. Cùng nhóm với C2.
 
 ## K. Bản tin công việc cá nhân (2026-09-01, openspec `add-daily-briefing`)
 
-### K1. 🔴 Bản tin buổi sáng chưa có lịch họp, và sẽ chưa có cho tới khi chốt connector
+### K1. ✅ ĐÃ LÀM 2026-11-29: bản tin có lịch họp từ Outlook (openspec `connect-microsoft-365-and-sdp`)
+
+**Đã chốt:** nguồn lịch đầu tiên là Outlook qua Microsoft Graph, đăng nhập bằng tài khoản Windows
+(WAM, ADR 0012). Nhãn "chưa gồm lịch họp" giờ chỉ hiện khi nguồn lịch chưa kết nối hoặc đang lỗi.
+Phần dưới đây giữ lại làm lịch sử.
+
+**(Lịch sử) Bản tin buổi sáng chưa có lịch họp, và sẽ chưa có cho tới khi chốt connector**
 
 **Bối cảnh:** yêu cầu gốc là "mỗi sáng tổng hợp lịch họp, việc cần chú ý, báo cáo sắp đến hạn,
 việc trên Jira, quá hạn". Bốn phần sau đã làm. **Lịch họp thì không**, vì Nexa chưa có bất kỳ
@@ -1062,3 +1068,60 @@ token hơn preset hẹp.
 
 **Câu hỏi:** có nên cho người dùng chọn "hệ thống issue mặc định" trong Cài đặt không? Nếu làm, đó
 là một cấu hình, không phải preset mới, nên tập preset của ADR 0009 vẫn giữ nguyên.
+
+## N. Microsoft 365 và ServiceDesk Plus (2026-11-29, openspec `connect-microsoft-365-and-sdp`, ADR 0012)
+
+### N1. 🟠 Gửi mail/nhắn Teams mặc định tắt — khác G1 có chủ ý
+
+**Bối cảnh:** `outlookSend` và `teamsSend` mặc định **tắt**, ngược với G1 ("full quyền"). Đây là kênh
+nói thay người dùng với đồng nghiệp và khách hàng, đến tay người nhận ngay và không thu hồi được.
+`sdpWrite`/`sdpUpdate` thì **bật**, thống nhất với Redmine (M1). Bật gửi ở Cài đặt → Dữ liệu &
+quyền riêng tư. Lưu ý: `teams_send_chat_message` cần `teamsRead` bật, vì bước chốt thành viên chat
+đọc chat qua tool đọc.
+
+**Câu hỏi cần Product owner:** giữ mặc định tắt, hay bật như G1?
+
+### N2. 🔴 Nội dung mail/chat/ticket chỉ tới provider nội bộ
+
+**Bối cảnh:** tool Outlook/Teams/SDP bị loại khỏi khối `tools` của provider ngoài (OpenAI, ChatGPT) và
+bị từ chối nếu model đoán tên. Đoạn dẫn bản tin vốn đã không gọi provider ngoài.
+
+**Câu hỏi cần ATTT:** có trường hợp nào được nới ra (ví dụ người dùng tự bật chia sẻ) không? Hiện
+không có công tắc nào, và mặc định chặt hơn là có chủ ý.
+
+### N3. 🔴 Chưa đối chiếu với máy chủ SDP thật (task 2.1)
+
+**Đã giả định:**
+- Tra technician bằng `GET /api/v3/technicians` với `search_fields.login_name`, khớp `login_name`
+  hoặc `email_id` không phân biệt hoa thường.
+- PAT sai trả HTTP 401 hoặc `status_code` 4002 (`UNAUTHORISED`).
+- "Đang mở" là `status.in_progress = true`.
+- Link web dạng `/WorkOrder.do?woMode=viewWO&woID=<id>`.
+
+**Câu hỏi cần IT:** bản SDP đang chạy là build nào? Có endpoint trả technician của chính PAT không?
+Cần một PAT thử (ngoài repo) để chạy probe và lưu fixture đã bỏ dữ liệu thật.
+
+### N4. 🔴 App registration Entra và tenant thật (task 3.7, 7.4)
+
+**Cần IT:**
+- Thêm `microsoft365.clientId`/`tenantId` vào `policy.json`.
+- Khai redirect URI của broker (`ms-appx-web://Microsoft.AAD.BrokerPlugin/<clientId>`) và bật
+  "Allow public client flows".
+- Cấp consent cho `User.Read`, `Mail.Read`, `Calendars.Read`, `Chat.Read`; thêm `Mail.Send` và
+  `ChatMessage.Send` nếu bật gửi.
+- Nếu `allowedDomains` không rỗng: thêm `graph.microsoft.com` và `login.microsoftonline.com`,
+  nếu không Nexa coi Microsoft 365 là "chưa cấu hình".
+
+Chưa chạy thử trên Windows thật: luồng WAM, việc nạp module native trong bộ cài, và lỗi AADSTS thật
+đều mới được kiểm bằng MSAL giả.
+
+### N5. ✅ ĐÃ LÀM 2026-11-29: mail/Teams trên bản tin làm mới mỗi 15 phút
+
+Cache của nguồn `mail`/`teams` trong main chỉ sống 15 phút (`ATTENTION_CACHE_TTL_MS`); các nguồn khác
+vẫn cache theo ngày. Hôm nay đang mở tự gọi `briefing:get` mỗi 15 phút, nên chỉ mail/Teams bị gọi
+lại. Nexa đóng hoặc không mở Hôm nay thì không có lời gọi nền nào.
+
+### N6. ✅ ĐÃ LÀM 2026-11-29: gộp ba dòng "chưa kết nối" của Microsoft 365
+
+Khi lịch, mail và Teams hỏng **cùng một lý do**, Hôm nay hiện một dòng "Microsoft 365". Lý do khác
+nhau thì vẫn giữ từng dòng, để không giấu nguồn nào đang hỏng vì sao (`briefingSourceNotices`).

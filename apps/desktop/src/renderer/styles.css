@@ -1584,7 +1584,8 @@ textarea::placeholder {
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease-out),
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
     background-color var(--dur-fast) var(--ease-out);
 }
 .chat-starter:hover {
@@ -2162,6 +2163,47 @@ textarea::placeholder {
 
 .table-scroll {
   overflow-x: auto;
+}
+
+/* Công việc của hồ sơ (openspec connect-today-commitments-and-cases) */
+.case-work {
+  display: grid;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+}
+.case-work-editor {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+}
+.case-work-editor h5 {
+  margin: 0;
+}
+.case-work-item .row-actions {
+  flex-wrap: wrap;
+}
+.case-work-completed summary {
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.link-notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--warning-wash);
+}
+.nav-back {
+  margin-bottom: var(--space-2);
+}
+.goal-card-focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--selection);
 }
 
 .checklist-table {

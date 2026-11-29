@@ -38,6 +38,8 @@ type Commitment = {
   readonly checkInAt: string | null
   readonly completedAt: string | null
   readonly sourceConversationId: string | null
+  readonly caseId: string | null
+  readonly dataScope: 'standard' | 'internal_only'
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -449,6 +451,8 @@ function makeCommitment(overrides: Partial<Commitment> = {}): Commitment {
     checkInAt: null,
     completedAt: null,
     sourceConversationId: null,
+    caseId: null,
+    dataScope: 'standard',
     createdAt: '2026-08-27T00:00:00.000Z',
     updatedAt: '2026-08-27T00:00:00.000Z',
     ...overrides,
@@ -921,19 +925,59 @@ describe('registerIpc', () => {
     expect(result).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
   })
 
-  it('restart MCP thủ công dựng lại cả ba source', async () => {
+  it('restart MCP thủ công dựng lại cả bốn source', async () => {
     const h = registerHarness()
     const redmine = fakeWorkServer()
     const xwiki = fakeWorkServer()
+    const sdp = fakeWorkServer()
     h.services.redmine = redmine as never
     h.services.xwiki = xwiki as never
+    h.services.sdp = sdp as never
 
     await h.handlers.get('mcp:restart')?.({}, {})
 
     expect(h.mcpStop).toHaveBeenCalledOnce()
     expect(redmine.stop).toHaveBeenCalledOnce()
     expect(xwiki.stop).toHaveBeenCalledOnce()
-    expect(h.briefingInvalidate).toHaveBeenCalledTimes(1)
+    expect(sdp.stop).toHaveBeenCalledOnce()
+    // Redmine và SDP đều nuôi bản tin: mỗi source dựng lại dọn cache một lần.
+    expect(h.briefingInvalidate).toHaveBeenCalledTimes(2)
+  })
+
+  it('m365: status/connect/disconnect chỉ trả trạng thái, không token; đổi kết nối dọn bản tin', async () => {
+    const h = registerHarness()
+    const connected = {
+      state: 'connected' as const,
+      account: { name: 'Nguyễn A', username: 'a.nguyen@corp.vn' },
+    }
+    const auth = {
+      status: { state: 'disconnected' as const },
+      connect: vi.fn(() => Promise.resolve(connected)),
+      disconnect: vi.fn(() => Promise.resolve({ state: 'disconnected' as const })),
+    }
+    h.services.m365 = { auth } as never
+
+    expect(await h.handlers.get('m365:status')?.({}, {})).toMatchObject({
+      data: { state: 'disconnected' },
+    })
+    const result = await h.handlers.get('m365:connect')?.({}, { accessToken: 'bi-bo-qua' })
+    expect(result).toMatchObject({ data: connected })
+    expect(JSON.stringify(result)).not.toMatch(/token/i)
+    expect(auth.connect).toHaveBeenCalledOnce()
+    await h.handlers.get('m365:disconnect')?.({}, {})
+    expect(auth.disconnect).toHaveBeenCalledOnce()
+    expect(h.briefingInvalidate).toHaveBeenCalledTimes(2)
+  })
+
+  it('m365: broker còn đang nạp thì connect báo M365_NOT_CONFIGURED', async () => {
+    const h = registerHarness()
+    h.services.m365 = null
+    expect(await h.handlers.get('m365:status')?.({}, {})).toMatchObject({
+      data: { state: 'connecting' },
+    })
+    expect(await h.handlers.get('m365:connect')?.({}, {})).toMatchObject({
+      error: { code: ERROR_CODES.M365_NOT_CONFIGURED },
+    })
   })
 
   it('xác thực policy/model trước khi tạo hội thoại gắn provider', async () => {
@@ -1313,6 +1357,7 @@ describe('registerIpc', () => {
       dueAt: null,
       checkInAt: null,
       sourceConversationId: null,
+      caseId: null,
     })
     expect(listResult).toMatchObject({ data: [commitment] })
     expect(createResult).toMatchObject({ data: commitment })
@@ -1463,5 +1508,148 @@ describe('registerIpc', () => {
     expect(h.searchClear).toHaveBeenCalledOnce()
     expect(h.purgeAllSecrets).toHaveBeenCalledOnce()
     expect(result).toMatchObject({ data: { purged: true } })
+  })
+})
+
+describe('IPC — cam kết gắn hồ sơ (connect-today-commitments-and-cases)', () => {
+  const OTHER_CASE_ID = '00000000-0000-4000-8000-0000000000c2'
+
+  function withBa(h: ReturnType<typeof registerHarness>, baWorkbench: boolean): void {
+    Object.assign(h.services, {
+      settings: { get: () => ({ proactiveCheckInsEnabled: false, features: { baWorkbench } }) },
+    })
+  }
+
+  it('tạo cam kết từ hồ sơ cùng profile và trả caseId', async () => {
+    const h = registerHarness()
+    h.commitmentCreate.mockImplementationOnce((input: Record<string, unknown>) =>
+      makeCommitment({ caseId: input['caseId'] as string, dataScope: 'internal_only' }),
+    )
+
+    const result = await h.handlers.get('commitment:create')?.(
+      {},
+      { title: 'Bổ sung sao kê', caseId: BANK_CASE_ID },
+    )
+
+    expect(h.commitmentCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ profileId: 'profile-test', caseId: BANK_CASE_ID }),
+    )
+    expect(result).toMatchObject({ data: { caseId: BANK_CASE_ID, dataScope: 'internal_only' } })
+  })
+
+  it('từ chối hồ sơ khác profile mà không ghi và không lộ dữ liệu hồ sơ', async () => {
+    const h = registerHarness()
+    const own = makeCommitment()
+    h.commitmentGet.mockReturnValue(own)
+    Object.assign(h.services, {
+      bankChecklists: {
+        get: vi.fn(() => ({ id: OTHER_CASE_ID, profileId: 'profile-other', title: 'Bí mật' })),
+      },
+    })
+
+    const created = await h.handlers.get('commitment:create')?.(
+      {},
+      { title: 'X', caseId: OTHER_CASE_ID },
+    )
+    const updated = await h.handlers.get('commitment:update')?.(
+      {},
+      { id: own.id, title: 'Đổi', caseId: OTHER_CASE_ID },
+    )
+
+    expect(created).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(updated).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(JSON.stringify([created, updated])).not.toContain('Bí mật')
+    expect(h.commitmentCreate).not.toHaveBeenCalled()
+    expect(h.commitmentUpdate).not.toHaveBeenCalled()
+  })
+
+  it('gắn/chuyển/gỡ đi qua update với caseId và không tự đổi lifecycle', async () => {
+    const h = registerHarness()
+    const own = makeCommitment()
+    h.commitmentGet.mockReturnValue(own)
+
+    await h.handlers.get('commitment:update')?.({}, { id: own.id, caseId: BANK_CASE_ID })
+    await h.handlers.get('commitment:update')?.({}, { id: own.id, caseId: null })
+
+    expect(h.commitmentUpdate).toHaveBeenNthCalledWith(
+      1,
+      own.id,
+      expect.objectContaining({ caseId: BANK_CASE_ID, status: undefined, dueAt: undefined }),
+    )
+    expect(h.commitmentUpdate).toHaveBeenNthCalledWith(
+      2,
+      own.id,
+      expect.objectContaining({ caseId: null, status: undefined, checkInAt: undefined }),
+    )
+  })
+
+  it('liệt kê theo hồ sơ sau khi kiểm hồ sơ thuộc profile', async () => {
+    const h = registerHarness()
+
+    await h.handlers.get('commitment:list')?.({}, { includeCompleted: true, caseId: BANK_CASE_ID })
+
+    expect(h.commitmentList).toHaveBeenCalledWith('profile-test', {
+      includeCompleted: true,
+      caseId: BANK_CASE_ID,
+    })
+  })
+
+  it('cờ BA tắt: chặn truy vấn/mutation quan hệ nhưng vẫn quản lý cam kết thường', async () => {
+    const h = registerHarness()
+    withBa(h, false)
+    const own = makeCommitment()
+    h.commitmentGet.mockReturnValue(own)
+    h.commitmentList.mockReturnValue([
+      makeCommitment({ caseId: BANK_CASE_ID, dataScope: 'internal_only' }),
+    ])
+
+    const byCase = await h.handlers.get('commitment:list')?.({}, { caseId: BANK_CASE_ID })
+    const link = await h.handlers.get('commitment:update')?.(
+      {},
+      { id: own.id, caseId: BANK_CASE_ID },
+    )
+    const unlink = await h.handlers.get('commitment:update')?.({}, { id: own.id, caseId: null })
+    const createLinked = await h.handlers.get('commitment:create')?.(
+      {},
+      { title: 'X', caseId: BANK_CASE_ID },
+    )
+    const plain = await h.handlers.get('commitment:list')?.({}, {})
+    const complete = await h.handlers.get('commitment:update')?.(
+      {},
+      { id: own.id, status: 'completed' },
+    )
+
+    for (const blocked of [byCase, link, unlink, createLinked]) {
+      expect(blocked).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    }
+    // Liên kết vẫn nằm trong DB nhưng không ra renderer; nhãn nội bộ vẫn hiệu lực.
+    expect(plain).toMatchObject({ data: [{ caseId: null, dataScope: 'internal_only' }] })
+    expect(complete).toMatchObject({ data: { status: 'completed' } })
+    expect(h.commitmentCreate).not.toHaveBeenCalled()
+  })
+
+  it('bật lại cờ BA thì liên kết còn trong DB được trả lại', async () => {
+    const h = registerHarness()
+    h.commitmentList.mockReturnValue([makeCommitment({ caseId: BANK_CASE_ID })])
+
+    withBa(h, false)
+    const hidden = await h.handlers.get('commitment:list')?.({}, {})
+    withBa(h, true)
+    const shown = await h.handlers.get('commitment:list')?.({}, {})
+
+    expect(hidden).toMatchObject({ data: [{ caseId: null }] })
+    expect(shown).toMatchObject({ data: [{ caseId: BANK_CASE_ID }] })
+  })
+
+  it('purge profile dọn cache bản tin', async () => {
+    const h = registerHarness()
+
+    await h.handlers.get('data:purge')?.(
+      {},
+      { confirmPhrase: 'XOA TOAN BO DU LIEU', alsoDeleteCredentials: false },
+    )
+
+    expect(h.purgeProfile).toHaveBeenCalledWith('profile-test')
+    expect(h.briefingInvalidate).toHaveBeenCalled()
   })
 })

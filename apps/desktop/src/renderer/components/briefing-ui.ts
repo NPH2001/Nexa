@@ -1,10 +1,23 @@
 import type {
+  BriefingAgendaEventView,
+  BriefingAttentionItemView,
   BriefingGroupName,
   BriefingItemView,
   BriefingReasonView,
   BriefingSourceStateView,
+  BriefingSourceName,
   BriefingSourceStatusName,
 } from '@nexa/shared-types/renderer'
+
+/** Tên nguồn trong câu thông báo — một chỗ duy nhất đặt tên. */
+const SOURCE_NAMES: Readonly<Record<BriefingSourceName, string>> = {
+  commitment: 'cam kết',
+  redmine: 'Redmine',
+  sdp: 'ServiceDesk Plus',
+  calendar: 'lịch Outlook',
+  mail: 'Outlook',
+  teams: 'Teams',
+}
 
 /**
  * Copy cho bản tin (openspec `add-daily-briefing`).
@@ -75,9 +88,11 @@ export interface BriefingSourceNotice {
 export function describeBriefingSource(
   source: BriefingSourceStateView,
 ): BriefingSourceNotice | null {
-  if (source.status === 'ok') return null
+  return noticeFor(source.status, SOURCE_NAMES[source.source])
+}
 
-  const what = source.source === 'redmine' ? 'Redmine' : 'cam kết'
+function noticeFor(status: BriefingSourceStatusName, what: string): BriefingSourceNotice | null {
+  if (status === 'ok') return null
 
   const notices: Readonly<Record<BriefingSourceStatusName, BriefingSourceNotice | null>> = {
     ok: null,
@@ -109,7 +124,49 @@ export function describeBriefingSource(
     },
   }
 
-  return notices[source.status]
+  return notices[status]
+}
+
+const M365_SOURCES: readonly BriefingSourceName[] = ['calendar', 'mail', 'teams']
+
+export interface BriefingSourceNoticeRow {
+  readonly key: string
+  /** `m365` khi ba nguồn Microsoft 365 được gộp thành một dòng. */
+  readonly source: BriefingSourceName | 'm365'
+  readonly status: BriefingSourceStatusName
+  readonly notice: BriefingSourceNotice
+}
+
+/**
+ * Các dòng thông báo nguồn hỏng trên Hôm nay. Lịch, mail và Teams cùng đi qua một kết nối Microsoft
+ * 365, nên khi cả ba hỏng CÙNG một lý do thì nói một lần. Lý do khác nhau thì giữ từng dòng — gộp
+ * lúc đó sẽ giấu mất nguồn nào đang hỏng vì sao.
+ */
+export function briefingSourceNotices(
+  sources: readonly BriefingSourceStateView[],
+): BriefingSourceNoticeRow[] {
+  const broken = sources.filter(isBriefingSourceBroken)
+  const m365 = broken.filter((s) => M365_SOURCES.includes(s.source))
+  const collapse =
+    m365.length === M365_SOURCES.length && m365.every((s) => s.status === m365[0]?.status)
+
+  const rows: BriefingSourceNoticeRow[] = []
+  let m365Shown = false
+  for (const source of broken) {
+    const inM365 = M365_SOURCES.includes(source.source)
+    if (collapse && inM365) {
+      if (m365Shown) continue
+      m365Shown = true
+      const notice = noticeFor(source.status, 'Microsoft 365')
+      if (notice !== null) rows.push({ key: 'm365', source: 'm365', status: source.status, notice })
+      continue
+    }
+    const notice = describeBriefingSource(source)
+    if (notice !== null) {
+      rows.push({ key: source.source, source: source.source, status: source.status, notice })
+    }
+  }
+  return rows
 }
 
 /** `true` khi một nguồn im lặng vì hỏng chứ không phải vì hết việc. */
@@ -124,5 +181,48 @@ export function formatBriefingTimestamp(iso: string): string {
 }
 
 export function briefingItemKicker(item: BriefingItemView): string {
-  return item.source === 'redmine' ? (item.reference ?? 'Redmine') : 'Cam kết'
+  if (item.source === 'redmine') return item.reference ?? 'Redmine'
+  if (item.source === 'sdp') return `SDP ${item.reference ?? ''}`.trim()
+  return 'Cam kết'
+}
+
+/** Nhãn nút mở mục ở hệ thống gốc. */
+export function briefingItemOpenLabel(item: BriefingItemView): string {
+  return item.source === 'sdp' ? 'Mở trên ServiceDesk Plus' : 'Mở trên Redmine'
+}
+
+/**
+ * Câu nói rõ phạm vi bản tin. Nhãn "chưa gồm lịch họp" chỉ còn khi nguồn lịch không chạy được
+ * (spec briefing-work-sources) — khi lịch ok/rỗng thì khối lịch họp đã tự nói.
+ */
+export function briefingScopeNote(sources: readonly BriefingSourceStateView[]): string {
+  const calendar = sources.find((s) => s.source === 'calendar')
+  const base = 'Tổng hợp từ cam kết trong Nexa, việc được giao trên Redmine và ServiceDesk Plus'
+  if (calendar !== undefined && !isBriefingSourceBroken(calendar)) {
+    return `${base}, cùng lịch họp, mail và chat Teams cần chú ý.`
+  }
+  return `${base}. Chưa gồm lịch họp — Nexa chưa đọc được lịch Outlook của bạn.`
+}
+
+/** "09:00–09:15" theo giờ máy, hoặc "Cả ngày". Graph đã trả giờ theo múi giờ máy. */
+export function formatAgendaTime(event: BriefingAgendaEventView): string {
+  if (event.allDay) return 'Cả ngày'
+  const hhmm = (value: string | null): string | null =>
+    value !== null && /T\d{2}:\d{2}/.test(value) ? value.slice(11, 16) : null
+  const start = hhmm(event.start)
+  const end = hhmm(event.end)
+  if (start === null) return '—'
+  return end === null ? start : `${start}–${end}`
+}
+
+export function attentionKicker(item: BriefingAttentionItemView): string {
+  const where = item.source === 'mail' ? 'Mail' : 'Teams'
+  return item.from === null ? where : `${where} · ${item.from}`
+}
+
+/** "còn 7 mail nữa" — phần vượt trần được nói ra, không im lặng bỏ. */
+export function attentionTruncatedNote(source: BriefingSourceStateView | undefined): string | null {
+  if (source === undefined || source.truncatedCount <= 0) return null
+  const what = source.source === 'mail' ? 'mail' : 'cuộc chat'
+  return `Còn ${String(source.truncatedCount)} ${what} nữa.`
 }

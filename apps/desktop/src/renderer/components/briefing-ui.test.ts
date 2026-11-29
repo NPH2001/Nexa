@@ -7,6 +7,10 @@ import type {
 } from '@nexa/shared-types/renderer'
 import {
   BRIEFING_GROUP_LABELS,
+  attentionTruncatedNote,
+  briefingScopeNote,
+  briefingSourceNotices,
+  formatAgendaTime,
   briefingItemKicker,
   describeBriefingReason,
   describeBriefingSource,
@@ -94,6 +98,8 @@ describe('nhãn nhóm', () => {
 const item = (over: Partial<BriefingItemView> = {}): BriefingItemView => ({
   id: 'redmine:#1',
   source: 'redmine',
+  commitmentId: null,
+  case: null,
   title: 'A',
   detail: null,
   reference: '#1',
@@ -142,5 +148,97 @@ describe('formatBriefingDueDate', () => {
       dueAt: '2026-09-20T03:00:00.000Z',
     })
     expect(formatBriefingDueDate(withCheckIn)).toBe('20/09/2026')
+  })
+})
+
+describe('nguồn mới của bản tin (connect-microsoft-365-and-sdp)', () => {
+  const state = (
+    s: BriefingSourceStateView['source'],
+    status: BriefingSourceStatusName,
+    truncatedCount = 0,
+  ) => ({
+    source: s,
+    status,
+    fetchedAt: null,
+    itemCount: 0,
+    truncatedCount,
+  })
+
+  it('nhãn "chưa gồm lịch họp" chỉ còn khi nguồn lịch hỏng hoặc chưa cấu hình', () => {
+    expect(briefingScopeNote([state('calendar', 'ok')])).not.toContain('Chưa gồm lịch họp')
+    expect(briefingScopeNote([state('calendar', 'empty')])).not.toContain('Chưa gồm lịch họp')
+    expect(briefingScopeNote([state('calendar', 'not_configured')])).toContain('Chưa gồm lịch họp')
+    expect(briefingScopeNote([state('calendar', 'unavailable')])).toContain('Chưa gồm lịch họp')
+  })
+
+  it('thông báo nguồn gọi đúng tên hệ thống', () => {
+    expect(describeBriefingSource(state('sdp', 'unauthenticated'))?.message).toContain(
+      'ServiceDesk Plus',
+    )
+    expect(describeBriefingSource(state('teams', 'unavailable'))?.message).toContain('Teams')
+  })
+
+  it('giờ họp theo giờ máy, sự kiện cả ngày', () => {
+    const base = { id: '1', subject: 'S', location: null, online: false }
+    expect(
+      formatAgendaTime({
+        ...base,
+        allDay: false,
+        start: '2026-09-01T09:00:00.0000000',
+        end: '2026-09-01T09:15:00.0000000',
+      }),
+    ).toBe('09:00–09:15')
+    expect(formatAgendaTime({ ...base, allDay: true, start: null, end: null })).toBe('Cả ngày')
+  })
+
+  it('nói ra số mục bị cắt', () => {
+    expect(attentionTruncatedNote(state('mail', 'ok', 7))).toBe('Còn 7 mail nữa.')
+    expect(attentionTruncatedNote(state('teams', 'ok', 0))).toBeNull()
+  })
+
+  it('kicker của ticket SDP', () => {
+    expect(briefingItemKicker({ source: 'sdp', reference: '#12' } as BriefingItemView)).toBe(
+      'SDP #12',
+    )
+  })
+})
+
+describe('briefingSourceNotices: gộp ba nguồn Microsoft 365', () => {
+  const s = (source: BriefingSourceStateView['source'], status: BriefingSourceStatusName) => ({
+    source,
+    status,
+    fetchedAt: null,
+    itemCount: 0,
+    truncatedCount: 0,
+  })
+
+  it('lịch, mail, Teams cùng chưa kết nối ⇒ một dòng Microsoft 365', () => {
+    const rows = briefingSourceNotices([
+      s('commitment', 'ok'),
+      s('redmine', 'not_configured'),
+      s('calendar', 'not_configured'),
+      s('mail', 'not_configured'),
+      s('teams', 'not_configured'),
+    ])
+    expect(rows.map((r) => r.key)).toEqual(['redmine', 'm365'])
+    expect(rows[1]?.notice.message).toContain('Microsoft 365')
+  })
+
+  it('lý do khác nhau ⇒ giữ từng dòng để không giấu nguồn hỏng', () => {
+    const rows = briefingSourceNotices([
+      s('calendar', 'unavailable'),
+      s('mail', 'not_configured'),
+      s('teams', 'not_configured'),
+    ])
+    expect(rows.map((r) => r.key)).toEqual(['calendar', 'mail', 'teams'])
+  })
+
+  it('chỉ một nguồn hỏng ⇒ không gộp', () => {
+    const rows = briefingSourceNotices([
+      s('calendar', 'ok'),
+      s('mail', 'ok'),
+      s('teams', 'unavailable'),
+    ])
+    expect(rows.map((r) => r.key)).toEqual(['teams'])
   })
 })

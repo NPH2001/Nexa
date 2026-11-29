@@ -52,6 +52,7 @@ const MISSING_CONNECTION_CODE: Readonly<Record<ConnectionType, string>> = {
   mcpGateway: ERROR_CODES.MCP_GATEWAY_CONFIG_REQUIRED,
   redmine: ERROR_CODES.REDMINE_CONFIG_REQUIRED,
   xwiki: ERROR_CODES.XWIKI_CONFIG_REQUIRED,
+  sdp: ERROR_CODES.SDP_CONFIG_REQUIRED,
 }
 
 /** Mọi loại kết nối không phải LLM provider — đều đi qua một MCP source. */

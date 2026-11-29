@@ -118,6 +118,38 @@ Thứ tự kiểm tra:
 **Lưu ý:** bấm "Kiểm tra kết nối" sẽ **khởi động lại tiến trình MCP** và làm hỏng tool đang chạy
 dở (OPEN-QUESTIONS E4).
 
+### Không kết nối được Microsoft 365 (Outlook/Teams)
+
+Mục Microsoft 365 trong Cài đặt nói trạng thái; không có ô nhập nào để sai.
+
+1. "Cần IT cấu hình" ⇒ `policy.json` thiếu `microsoft365.clientId`/`tenantId` (GUID), hoặc
+   `allowedDomains` không rỗng mà thiếu `graph.microsoft.com`/`login.microsoftonline.com` (log
+   `m365-hosts-not-allowed`). Mẫu:
+   `"microsoft365": { "clientId": "<GUID>", "tenantId": "<GUID>" }`.
+2. "Chỉ hỗ trợ Windows" ⇒ đúng thiết kế; hoặc broker không nạp được trên Windows (log
+   `m365-broker-load-failed`) — kiểm `resources/app.asar.unpacked` có `msal-node-runtime.node` và
+   `msalruntime.dll`.
+3. `M365_CONSENT_REQUIRED` (AADSTS65001) ⇒ tổ chức bắt admin consent; IT cấp consent cho các scope
+   trong OPEN-QUESTIONS N4.
+4. `M365_POLICY_BLOCKED` (AADSTS53xxx) ⇒ Conditional Access chặn máy/ứng dụng; IT xem log đăng nhập
+   Entra của người dùng.
+5. Trạng thái "Phiên đã hết hạn" ⇒ làm mới im lặng thất bại; người dùng bấm "Kết nối" lại. Nexa không
+   bao giờ tự bật hộp thoại đăng nhập ở nền.
+
+Ngắt kết nối chỉ gỡ tài khoản khỏi Nexa, không đăng xuất Windows hay Office.
+
+### Không kết nối được ServiceDesk Plus
+
+1. `SDP_AUTH_FAILED` ⇒ PAT (technician authtoken) sai, hết hạn hoặc bị thu hồi.
+2. `SDP_ACCOUNT_NOT_FOUND` ⇒ PAT đúng nhưng không có technician nào có login name/email trùng tên
+   tài khoản đã nhập.
+3. `UPSTREAM_UNAVAILABLE` "redirect refused" ⇒ URL đang trỏ vào trang chuyển hướng (thường là
+   http→https hoặc thiếu đường dẫn gốc); nhập đúng URL gốc https của SDP.
+4. Lỗi chứng chỉ ⇒ CA nội bộ chưa có trong kho chứng chỉ Windows (Nexa dùng kho đó qua `net.fetch`).
+
+Nội dung mail, chat và ticket không bao giờ được gửi tới provider ngoài: nếu người dùng chat bằng
+model OpenAI, trợ lý sẽ nói không có công cụ Outlook/Teams/SDP — đó là đúng thiết kế (ADR 0012).
+
 ### Người dùng nói "AI quên mất đoạn trước"
 
 Tìm `truncatedContextCount > 0` trên message. Hội thoại đã vượt cửa sổ ngữ cảnh và các message
@@ -174,6 +206,26 @@ phải xin người dùng nguyên văn câu hỏi; không lấy được từ g�
 Nếu xảy ra thường xuyên ở pilot thì cần xem lại chiến lược tìm kiếm — ghi nhận lại cho đội phát triển.
 
 ---
+
+### Cam kết gắn hồ sơ: "không thấy hồ sơ trên Hôm nay" / "cam kết vẫn bị coi là nội bộ"
+
+Liên kết cam kết ↔ hồ sơ (openspec `connect-today-commitments-and-cases`) có ba hành vi dễ bị
+báo nhầm là lỗi:
+
+- **Cờ `baWorkbench` tắt** (Cài đặt hoặc chính sách tổ chức): Hôm nay và Mục tiêu không hiện tên
+  hồ sơ, main trả `caseId = null` và từ chối mọi thao tác gắn/gỡ. Liên kết **vẫn nằm trong DB**;
+  bật lại cờ là thấy lại. Không có gì bị xoá.
+- **"Chưa tải được ngữ cảnh hồ sơ"** trên Hôm nay: đọc metadata hồ sơ thất bại (thường là lỗi giải
+  mã). Log có `briefing-case-context-unavailable` với `linkedCount`, không có tên hồ sơ. Đây
+  KHÔNG phải hồ sơ đã bị xoá — xoá hồ sơ gỡ liên kết ngay trong DB nên mục đó sẽ không có hồ sơ.
+- **Nhãn "Chỉ dùng nội bộ" không mất sau khi gỡ liên kết**: cố ý. Tiêu đề/bước tiếp theo viết
+  trong ngữ cảnh hồ sơ có thể là thông tin nghiệp vụ. Cam kết đó không đi vào context, kết quả tool
+  hay đoạn dẫn gửi tới provider ngoài. MVP không có thao tác hạ nhãn; nếu người dùng cần dùng việc
+  đó với provider ngoài, hướng dẫn họ tạo một cam kết mới không chứa thông tin hồ sơ.
+
+Giới hạn MVP cần nói rõ với người dùng: một cam kết thuộc tối đa một hồ sơ; không có owner/người
+được giao hay chia sẻ; không tự tạo việc từ phát hiện checklist; hoàn thành hết việc không có nghĩa
+là hồ sơ đã duyệt; không liên kết issue Redmine với hồ sơ.
 
 ## Việc KHÔNG được làm
 

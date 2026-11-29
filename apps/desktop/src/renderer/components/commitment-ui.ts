@@ -1,4 +1,4 @@
-import type { Commitment } from '@nexa/shared-types/renderer'
+import type { Commitment, CommitmentStatus } from '@nexa/shared-types/renderer'
 import { formatDateTime } from './datetime-ui.js'
 
 export type CommitmentAttentionTone = 'overdue' | 'soon' | 'blocked' | 'normal' | 'paused'
@@ -95,4 +95,121 @@ function parseTime(value: string | null): number | null {
   if (value === null) return null
   const time = Date.parse(value)
   return Number.isNaN(time) ? null : time
+}
+
+// ── Bản nháp cam kết, dùng chung cho Mục tiêu và vùng công việc của hồ sơ ─────────────
+
+export const COMMITMENT_STATUS_LABELS: Readonly<Record<CommitmentStatus, string>> = {
+  active: 'Đang thực hiện',
+  blocked: 'Đang bị chặn',
+  paused: 'Tạm dừng',
+  completed: 'Hoàn thành',
+}
+
+export interface CommitmentDraft {
+  readonly title: string
+  readonly nextAction: string
+  readonly status: CommitmentStatus
+  readonly dueAt: string
+  readonly checkInAt: string
+  readonly sourceConversationId: string
+  /** `''` nghĩa là không gắn hồ sơ. */
+  readonly caseId: string
+}
+
+export function emptyCommitmentDraft(caseId: string | null = null): CommitmentDraft {
+  return {
+    title: '',
+    nextAction: '',
+    status: 'active',
+    dueAt: '',
+    checkInAt: '',
+    sourceConversationId: '',
+    caseId: caseId ?? '',
+  }
+}
+
+export function draftFromCommitment(commitment: Commitment): CommitmentDraft {
+  return {
+    title: commitment.title,
+    nextAction: commitment.nextAction ?? '',
+    status: commitment.status,
+    dueAt: toDateTimeLocalValue(commitment.dueAt),
+    checkInAt: toDateTimeLocalValue(commitment.checkInAt),
+    sourceConversationId: commitment.sourceConversationId ?? '',
+    caseId: commitment.caseId ?? '',
+  }
+}
+
+export function validateCommitmentDraft(draft: CommitmentDraft): string | null {
+  if (draft.title.trim() === '') return 'Kết quả muốn đạt không được để trống.'
+  if (draft.title.trim().length > 200) return 'Kết quả muốn đạt tối đa 200 ký tự.'
+  if (draft.nextAction.trim().length > 500) return 'Bước tiếp theo tối đa 500 ký tự.'
+  return null
+}
+
+export interface CommitmentPayload {
+  readonly title: string
+  readonly nextAction: string | null
+  readonly status: CommitmentStatus
+  readonly dueAt: string | null
+  readonly checkInAt: string | null
+  readonly sourceConversationId: string | null
+  readonly caseId?: string | null
+}
+
+/**
+ * Payload lưu từ bản nháp.
+ *
+ * `caseId` chỉ có mặt khi liên kết thật sự đổi (hoặc khi tạo mới có hồ sơ): main chặn mọi
+ * thao tác quan hệ khi BA Workbench tắt, nên một lần lưu nội dung thường không được kéo theo
+ * trường quan hệ. `previousCaseId` là liên kết đang lưu trong DB, `undefined` khi tạo mới.
+ */
+export function draftToPayload(
+  draft: CommitmentDraft,
+  previousCaseId?: string | null,
+): CommitmentPayload {
+  const nextCaseId = draft.caseId === '' ? null : draft.caseId
+  const caseChanged =
+    previousCaseId === undefined ? nextCaseId !== null : nextCaseId !== previousCaseId
+  return {
+    title: draft.title.trim(),
+    nextAction: draft.nextAction.trim() === '' ? null : draft.nextAction.trim(),
+    status: draft.status,
+    dueAt: dateTimeLocalToIso(draft.dueAt),
+    checkInAt: dateTimeLocalToIso(draft.checkInAt),
+    sourceConversationId:
+      draft.sourceConversationId.trim() === '' ? null : draft.sourceConversationId,
+    ...(caseChanged ? { caseId: nextCaseId } : {}),
+  }
+}
+
+/**
+ * Câu xác nhận đổi liên kết, hiện TRƯỚC khi lưu (D1): người dùng phải thấy hồ sơ cũ và mới.
+ * `null` khi liên kết không đổi.
+ */
+export function describeCaseLinkChange(
+  previousCaseId: string | null,
+  nextCaseId: string | null,
+  caseTitle: (id: string) => string,
+): string | null {
+  if (previousCaseId === nextCaseId) return null
+  if (previousCaseId === null && nextCaseId !== null) {
+    return `Sẽ gắn vào hồ sơ “${caseTitle(nextCaseId)}”. Cam kết sẽ mang nhãn chỉ dùng nội bộ.`
+  }
+  if (previousCaseId !== null && nextCaseId === null) {
+    return `Sẽ gỡ khỏi hồ sơ “${caseTitle(previousCaseId)}”. Nhãn chỉ dùng nội bộ vẫn được giữ.`
+  }
+  return `Sẽ chuyển từ hồ sơ “${caseTitle(previousCaseId as string)}” sang “${caseTitle(nextCaseId as string)}”.`
+}
+
+/** Công việc của một hồ sơ: việc mở giữ thứ tự từ main, việc xong tách riêng. */
+export function splitCaseWork(commitments: readonly Commitment[]): {
+  readonly open: Commitment[]
+  readonly completed: Commitment[]
+} {
+  return {
+    open: commitments.filter((commitment) => commitment.status !== 'completed'),
+    completed: commitments.filter((commitment) => commitment.status === 'completed'),
+  }
 }

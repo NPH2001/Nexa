@@ -49,6 +49,37 @@ const REDMINE_WORDS = [
 const XWIKI_WORDS = ['xwiki'] as const
 
 /**
+ * Từ chỉ Microsoft 365 — Outlook (mail, lịch) và Teams (openspec `connect-microsoft-365-and-sdp`).
+ *
+ * Đã CỐ Ý bỏ "lịch" và "thư" đứng một mình: sau khi bỏ dấu, "lich" trùng "lịch sử" và "thu" trùng
+ * "thử". "chat" cũng bị bỏ vì chính Nexa là một khung chat.
+ */
+const M365_WORDS = [
+  'outlook',
+  'mail',
+  'email',
+  'e-mail',
+  'hop thu',
+  'lich hop',
+  'cuoc hop',
+  'lich lam viec',
+  'lich hom nay',
+  'meeting',
+  'calendar',
+  'teams',
+  'tin nhan',
+] as const
+
+/** Từ chỉ RIÊNG ServiceDesk Plus. */
+const SDP_WORDS = [
+  'sdp',
+  'servicedesk',
+  'service desk',
+  'helpdesk',
+  'yeu cau ho tro',
+] as const
+
+/**
  * Từ CHUNG cho hệ thống quản lý việc (Jira hoặc Redmine). `task`/`cong viec` nằm ở đây vì "tạo
  * một task" gần như luôn là một hệ thống issue, không phải một việc chung chung — nhưng là hệ thống
  * NÀO thì tuỳ tổ chức đang dùng gì (xem `available` của `detectSignals`).
@@ -101,6 +132,11 @@ const WRITE_WORDS = [
   'move',
   'assign',
   'transition',
+  'gui',
+  'tra loi',
+  'nhan tin',
+  'send',
+  'reply',
 ] as const
 
 /**
@@ -144,6 +180,8 @@ export interface PresetSignals {
   readonly confluence: boolean
   readonly redmine: boolean
   readonly xwiki: boolean
+  readonly m365: boolean
+  readonly sdp: boolean
   readonly write: boolean
 }
 
@@ -183,6 +221,8 @@ export function detectSignals(
     redmine: redmineExplicit || (genericIssue && !issueNamed && can('redmine')),
     confluence: confluenceExplicit || (genericDoc && !docNamed && can('confluence')),
     xwiki: xwikiExplicit || (genericDoc && !docNamed && can('xwiki')),
+    m365: has(M365_WORDS, normalized),
+    sdp: has(SDP_WORDS, normalized),
     write: has(WRITE_WORDS, normalized),
   }
 }
@@ -200,7 +240,9 @@ export function selectPreset(
   available: readonly McpTargetSystem[] = DEFAULT_AVAILABLE,
 ): ToolPreset {
   const signals = detectSignals(question, available)
-  const systems = (['jira', 'confluence', 'redmine', 'xwiki'] as const).filter((s) => signals[s])
+  const systems = (['jira', 'confluence', 'redmine', 'xwiki', 'm365', 'sdp'] as const).filter(
+    (s) => signals[s],
+  )
 
   // Đúng một hệ thống ⇒ preset của hệ thống đó. Từ hai hệ thống trở lên ⇒ `all-read`/`all`: tập
   // preset là danh sách ĐÓNG (ADR 0009), không sinh preset tổ hợp theo từng câu hỏi.

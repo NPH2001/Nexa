@@ -65,7 +65,15 @@ describe('commitment IPC schemas', () => {
       dueAt: null,
       checkInAt: null,
       sourceConversationId: null,
+      caseId: null,
     })
+  })
+
+  it('accepts a case link alone as an update and rejects a non-uuid case id', () => {
+    const id = '91f4f2a1-46a7-4ab4-b596-c0d53bb8708d'
+    expect(commitmentUpdateSchema.parse({ id, caseId: null })).toEqual({ id, caseId: null })
+    expect(() => commitmentUpdateSchema.parse({ id, caseId: 'case-1' })).toThrow()
+    expect(() => commitmentCreateSchema.parse({ title: 'A', caseId: '../x' })).toThrow()
   })
 
   it('rejects an empty update', () => {

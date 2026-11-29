@@ -32,6 +32,11 @@ export interface CommitmentToolDeps {
   readonly profileId: string
   /** Hội thoại đang chạy — gắn làm provenance cho cam kết được tạo. */
   readonly conversationId: string
+  /**
+   * Model của lượt này nằm ngoài tổ chức. Khi đó kết quả tool của cam kết `internal_only` không
+   * mang title/next action về cho model (openspec `connect-today-commitments-and-cases`, D2).
+   */
+  readonly externalProvider: boolean
   readonly commitments: CommitmentRepository
   readonly activity: ActivityRepository
   readonly logger: Logger
@@ -157,7 +162,7 @@ export function createCommitmentToolRegistry(deps: CommitmentToolDeps): LocalToo
         createdBy: 'agent',
       })
       recordMutation(deps, 'created', created.id)
-      return Promise.resolve(summarize(created, 'Đã thêm cam kết vào danh sách việc'))
+      return Promise.resolve(summarize(deps, created, 'Đã thêm cam kết vào danh sách việc'))
     },
   }
 
@@ -212,7 +217,7 @@ export function createCommitmentToolRegistry(deps: CommitmentToolDeps): LocalToo
         ...(input.check_in_at !== undefined ? { checkInAt: resolved.checkInAt } : {}),
       })
       recordMutation(deps, 'updated', updated.id)
-      return Promise.resolve(summarize(updated, 'Đã cập nhật cam kết'))
+      return Promise.resolve(summarize(deps, updated, 'Đã cập nhật cam kết'))
     },
   }
 
@@ -309,7 +314,11 @@ function buildPreview(opts: {
   }
 }
 
-function summarize(commitment: Commitment, prefix: string): ToolResultSummary {
+function summarize(
+  deps: CommitmentToolDeps,
+  commitment: Commitment,
+  prefix: string,
+): ToolResultSummary {
   const parts = [`${prefix}: "${commitment.title}"`]
   if (commitment.nextAction !== null) parts.push(`Bước tiếp theo: ${commitment.nextAction}`)
   const due = formatWhen(commitment.dueAt)
@@ -318,9 +327,13 @@ function summarize(commitment: Commitment, prefix: string): ToolResultSummary {
   if (checkIn !== null) parts.push(`Nhắc lại: ${checkIn}`)
 
   const text = parts.join('. ')
+  const withheld = deps.externalProvider && commitment.dataScope === 'internal_only'
   return {
-    // `commitment_id` để model cập nhật đúng record ở lượt sau mà không phải đoán.
-    forModel: `${text}. commitment_id=${commitment.id}`,
+    // `commitment_id` để model cập nhật đúng record ở lượt sau mà không phải đoán. Cam kết
+    // chỉ dùng nội bộ thì provider ngoài chỉ nhận id, không nhận nội dung.
+    forModel: withheld
+      ? `${prefix} (cam kết chỉ dùng nội bộ — nội dung không được gửi tới model này). commitment_id=${commitment.id}`
+      : `${text}. commitment_id=${commitment.id}`,
     forUser: text,
   }
 }

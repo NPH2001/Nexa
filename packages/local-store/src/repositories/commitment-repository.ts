@@ -4,6 +4,7 @@ import {
   NexaError,
   type Commitment,
   type CommitmentCreator,
+  type CommitmentDataScope,
   type CommitmentStatus,
 } from '@nexa/shared-types'
 import { n } from '../driver.js'
@@ -22,6 +23,8 @@ export interface CreateCommitmentInput {
   readonly dueAt?: string | null
   readonly checkInAt?: string | null
   readonly sourceConversationId?: string | null
+  /** Hồ sơ checklist cùng profile. Có hồ sơ thì cam kết mang nhãn `internal_only` ngay từ đầu. */
+  readonly caseId?: string | null
   /** Mặc định `user`: mọi đường tạo hiện có đều là thao tác tay của người dùng. */
   readonly createdBy?: CommitmentCreator
 }
@@ -33,10 +36,16 @@ export interface UpdateCommitmentInput {
   readonly dueAt?: string | null
   readonly checkInAt?: string | null
   readonly sourceConversationId?: string | null
+  /**
+   * `string` gắn/chuyển sang hồ sơ đó, `null` gỡ liên kết. Gỡ liên kết KHÔNG hạ `dataScope`.
+   */
+  readonly caseId?: string | null
 }
 
 export interface ListCommitmentsOptions {
   readonly includeCompleted?: boolean
+  /** Chỉ cam kết của một hồ sơ. Không kiểm quyền ở đây — nơi gọi đã kiểm hồ sơ thuộc profile. */
+  readonly caseId?: string
 }
 
 export interface ListForContextOptions {
@@ -52,16 +61,20 @@ export class CommitmentRepository {
   create(input: CreateCommitmentInput): Commitment {
     return this.store.transaction(() => {
       this.assertSourceConversation(input.profileId, input.sourceConversationId)
+      this.assertCase(input.profileId, input.caseId)
 
       const id = randomUUID()
       const now = this.store.nowIso()
       const status = input.status ?? 'active'
+      const caseId = input.caseId ?? null
+      const dataScope: CommitmentDataScope = caseId === null ? 'standard' : 'internal_only'
       this.store.handle
         .prepare(
           `INSERT INTO commitments
              (id, profile_id, title_ciphertext, next_action_ciphertext, status, due_at, check_in_at,
-              completed_at, source_conversation_id, created_at, updated_at, created_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              completed_at, source_conversation_id, created_at, updated_at, created_by, case_id,
+              data_scope)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           id,
@@ -78,12 +91,15 @@ export class CommitmentRepository {
           now,
           now,
           input.createdBy ?? 'user',
+          caseId,
+          dataScope,
         )
       this.store.log.info('commitment-created', {
         commitmentId: id,
         profileId: input.profileId,
         status,
         createdBy: input.createdBy ?? 'user',
+        caseLinked: caseId !== null,
       })
       return this.getOrThrow(id)
     })
@@ -97,10 +113,12 @@ export class CommitmentRepository {
   list(profileId: string, opts: ListCommitmentsOptions = {}): Commitment[] {
     const includeCompleted = opts.includeCompleted ?? false
     const completedFilter = includeCompleted ? '' : `AND status <> 'completed'`
+    const caseFilter = opts.caseId === undefined ? '' : 'AND case_id = ?'
+    const params = opts.caseId === undefined ? [profileId] : [profileId, opts.caseId]
     return this.store.handle
       .prepare(
         `SELECT * FROM commitments
-         WHERE profile_id = ? ${completedFilter}
+         WHERE profile_id = ? ${completedFilter} ${caseFilter}
          ORDER BY
            CASE status
              WHEN 'blocked' THEN 0
@@ -112,7 +130,7 @@ export class CommitmentRepository {
            updated_at DESC,
            rowid DESC`,
       )
-      .all(profileId)
+      .all(...params)
       .map((row) => this.mapCommitment(row))
   }
 
@@ -157,6 +175,7 @@ export class CommitmentRepository {
           ? current.sourceConversationId
           : patch.sourceConversationId
       this.assertSourceConversation(current.profileId, nextSourceConversationId)
+      this.assertCase(current.profileId, patch.caseId)
 
       const updates: string[] = []
       const params: (string | null)[] = []
@@ -191,6 +210,12 @@ export class CommitmentRepository {
       if (patch.sourceConversationId !== undefined) {
         updates.push('source_conversation_id = ?')
         params.push(n(patch.sourceConversationId))
+      }
+      if (patch.caseId !== undefined) {
+        updates.push('case_id = ?')
+        params.push(patch.caseId)
+        // Chỉ nâng nhãn, không bao giờ hạ (D2): gỡ liên kết vẫn giữ `internal_only`.
+        if (patch.caseId !== null) updates.push("data_scope = 'internal_only'")
       }
 
       if (updates.length === 0) {
@@ -250,6 +275,20 @@ export class CommitmentRepository {
     }
   }
 
+  /** Hồ sơ phải tồn tại VÀ cùng profile; không phân biệt hai trường hợp để không lộ id lạ. */
+  private assertCase(profileId: string, caseId: string | null | undefined): void {
+    if (caseId === undefined || caseId === null) return
+
+    const row = this.store.handle
+      .prepare('SELECT profile_id FROM bank_checklist_cases WHERE id = ?')
+      .get(caseId)
+    if (row === undefined || String(row['profile_id']) !== profileId) {
+      throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
+        safeDetail: 'case not found for this profile',
+      })
+    }
+  }
+
   private mapCommitment(row: Record<string, unknown>): Commitment {
     return {
       id: String(row['id']),
@@ -265,6 +304,9 @@ export class CommitmentRepository {
       completedAt: row['completed_at'] === null ? null : String(row['completed_at']),
       sourceConversationId:
         row['source_conversation_id'] === null ? null : String(row['source_conversation_id']),
+      caseId:
+        row['case_id'] === null || row['case_id'] === undefined ? null : String(row['case_id']),
+      dataScope: row['data_scope'] === 'internal_only' ? 'internal_only' : 'standard',
       createdBy: row['created_by'] === 'agent' ? 'agent' : 'user',
       createdAt: String(row['created_at']),
       updatedAt: String(row['updated_at']),

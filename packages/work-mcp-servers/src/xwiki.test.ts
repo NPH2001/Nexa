@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { ERROR_CODES, NexaError, type PreviewContext, type ToolDefinition } from '@nexa/shared-types'
+import {
+  ERROR_CODES,
+  NexaError,
+  type PreviewContext,
+  type ToolDefinition,
+} from '@nexa/shared-types'
 import {
   XWIKI_NOT_FOUND_DETAIL,
   buildXwikiTools,
@@ -37,7 +42,9 @@ Size: 3 lines · 40 chars · ~10 tokens
 
 describe('danh mục XWiki đối chiếu với server thật', () => {
   it('phủ đúng 12 tool server công bố, tên có tiền tố xwiki_', () => {
-    expect(registry.map((d) => d.mcpToolName).sort()).toEqual(SERVER_TOOLS.map((t) => t.name).sort())
+    expect(registry.map((d) => d.mcpToolName).sort()).toEqual(
+      SERVER_TOOLS.map((t) => t.name).sort(),
+    )
     for (const d of registry) expect(d.name).toBe(`xwiki_${d.mcpToolName}`)
   })
 
@@ -55,7 +62,10 @@ describe('danh mục XWiki đối chiếu với server thật', () => {
   })
 
   it('chỉ write/edit là ghi, mức WRITE_HIGH thuộc cờ xwikiWrite', () => {
-    const writes = registry.filter((d) => d.riskLevel !== 'READ').map((d) => d.name).sort()
+    const writes = registry
+      .filter((d) => d.riskLevel !== 'READ')
+      .map((d) => d.name)
+      .sort()
     expect(writes).toEqual(['xwiki_edit_document', 'xwiki_write_document'])
     for (const name of writes) {
       expect(byName(name)).toMatchObject({ riskLevel: 'WRITE_HIGH', requiredFeature: 'xwikiWrite' })
@@ -70,10 +80,9 @@ describe('danh mục XWiki đối chiếu với server thật', () => {
   it('base_version không gửi cho model nhưng vẫn qua được validate', () => {
     const d = byName('xwiki_write_document')
     expect(Object.keys(d.jsonSchema['properties'] as object)).not.toContain('base_version')
-    expect(d.inputSchema.parse({ reference: 'A.B', content: 'x', base_version: '1.1' })).toHaveProperty(
-      'base_version',
-      '1.1',
-    )
+    expect(
+      d.inputSchema.parse({ reference: 'A.B', content: 'x', base_version: '1.1' }),
+    ).toHaveProperty('base_version', '1.1')
   })
 })
 
@@ -94,13 +103,18 @@ describe('khoá phiên bản (prepareWrite)', () => {
       }),
     )
     expect(prepared).toMatchObject({ base_version: '4.3', content: 'new' })
-    expect(reads[0]).toMatchObject({ name: 'xwiki_get_document', input: { reference: 'Sales.Plan', outline: true } })
+    expect(reads[0]).toMatchObject({
+      name: 'xwiki_get_document',
+      input: { reference: 'Sales.Plan', outline: true },
+    })
   })
 
   it('trang chưa tồn tại ⇒ bỏ base_version (tạo mới)', async () => {
     const prepared = await byName('xwiki_write_document').prepareWrite?.(
       { reference: 'Sales.New', content: 'x', base_version: '1.1' },
-      ctx(() => Promise.reject(classifyXwikiError('No such document: "Sales.New".', 'xwiki_get_document'))),
+      ctx(() =>
+        Promise.reject(classifyXwikiError('No such document: "Sales.New".', 'xwiki_get_document')),
+      ),
     )
     expect(prepared).not.toHaveProperty('base_version')
   })
@@ -169,11 +183,15 @@ describe('lỗi và kết quả XWiki', () => {
   })
 
   it('không tìm thấy tài liệu mang marker để prepareWrite nhận ra', () => {
-    expect(classifyXwikiError('No such document: "A.B".', 'r').safeDetail).toBe(XWIKI_NOT_FOUND_DETAIL)
+    expect(classifyXwikiError('No such document: "A.B".', 'r').safeDetail).toBe(
+      XWIKI_NOT_FOUND_DETAIL,
+    )
   })
 
   it('401 là lỗi token', () => {
-    expect(classifyXwikiError('HTTP 401 Unauthorized', 'r').code).toBe(ERROR_CODES.XWIKI_AUTH_FAILED)
+    expect(classifyXwikiError('HTTP 401 Unauthorized', 'r').code).toBe(
+      ERROR_CODES.XWIKI_AUTH_FAILED,
+    )
   })
 
   it('lấy link từ dòng URL, chỉ khi cùng host với endpoint', () => {

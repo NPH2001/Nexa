@@ -1,7 +1,7 @@
 import type { Connection, ConnectionType } from '@nexa/shared-types/renderer'
 
 /**
- * Cấu trúc màn Cài đặt: 12 mục gom vào 4 nhóm, kèm trạng thái kết nối của từng mục.
+ * Cấu trúc màn Cài đặt: 14 mục gom vào 4 nhóm, kèm trạng thái kết nối của từng mục.
  *
  * Trước đây 12 tab nằm ngang hàng nhau. Đó đúng kiểu màn quản trị dày đặc mà DESIGN.md tránh,
  * và người dùng mới không biết mục nào phải làm trước. Tách khỏi `SettingsView.tsx` để luật
@@ -17,6 +17,8 @@ export type SettingsTab =
   | 'mcpGateway'
   | 'redmine'
   | 'xwiki'
+  | 'sdp'
+  | 'm365'
   | 'memory'
   | 'data'
   | 'appearance'
@@ -46,6 +48,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       { id: 'confluence', label: 'Confluence' },
       { id: 'redmine', label: 'Redmine' },
       { id: 'xwiki', label: 'XWiki' },
+      { id: 'm365', label: 'Microsoft 365' },
+      { id: 'sdp', label: 'ServiceDesk Plus' },
       { id: 'mcpGateway', label: 'MCP Gateway' },
     ],
   },
@@ -112,6 +116,7 @@ const TAB_CONNECTION: Partial<Record<SettingsTab, ConnectionType>> = {
   mcpGateway: 'mcpGateway',
   redmine: 'redmine',
   xwiki: 'xwiki',
+  sdp: 'sdp',
 }
 
 /**

@@ -1,6 +1,12 @@
 import { z } from 'zod'
-import { LLM_PROVIDERS, type ChatModelProvider, type LlmProvider } from './provider.js'
+import {
+  LLM_PROVIDERS,
+  isExternalProvider,
+  type ChatModelProvider,
+  type LlmProvider,
+} from './provider.js'
 import type { ToolPreset } from './tools.js'
+import type { ErrorCode } from './errors.js'
 
 /** Vai trò message. `tool` dùng cho kết quả tool trả về model (§7.3). */
 export const MESSAGE_ROLES = ['system', 'user', 'assistant', 'tool'] as const
@@ -136,10 +142,22 @@ export interface Commitment {
   readonly checkInAt: string | null
   readonly completedAt: string | null
   readonly sourceConversationId: string | null
+  /** Hồ sơ checklist liên kết, cùng profile. `null` khi chưa gắn hoặc hồ sơ đã bị xoá. */
+  readonly caseId: string | null
+  readonly dataScope: CommitmentDataScope
   readonly createdBy: CommitmentCreator
   readonly createdAt: string
   readonly updatedAt: string
 }
+
+/**
+ * Nhãn phạm vi dữ liệu của cam kết (openspec `connect-today-commitments-and-cases`, D2).
+ *
+ * `internal_only` được đặt khi cam kết được tạo từ hoặc gắn vào một hồ sơ, và KHÔNG hạ lại khi
+ * gỡ liên kết: nội dung đã viết trong ngữ cảnh hồ sơ vẫn có thể là thông tin nghiệp vụ.
+ */
+export const COMMITMENT_DATA_SCOPES = ['standard', 'internal_only'] as const
+export type CommitmentDataScope = (typeof COMMITMENT_DATA_SCOPES)[number]
 
 export const CHECK_IN_TRIGGER_KINDS = ['due', 'check_in'] as const
 export type CheckInTriggerKind = (typeof CHECK_IN_TRIGGER_KINDS)[number]
@@ -785,6 +803,14 @@ export const CONNECTION_TYPES = [
   'redmine',
   /** XWiki: `baseUrl` là URL endpoint MCP của XWiki, credential là bearer token. */
   'xwiki',
+  /**
+   * ServiceDesk Plus on-prem (openspec `connect-microsoft-365-and-sdp`, D7). `baseUrl` là URL máy
+   * chủ, `username` là login name của technician, credential là PAT (`authtoken` REST API v3).
+   *
+   * Microsoft 365 KHÔNG có ở đây: nó không có URL hay secret do người dùng nhập — cấu hình nằm
+   * trong policy tổ chức, còn token do broker WAM của Windows giữ.
+   */
+  'sdp',
 ] as const
 export type ConnectionType = (typeof CONNECTION_TYPES)[number]
 
@@ -792,8 +818,32 @@ export type ConnectionType = (typeof CONNECTION_TYPES)[number]
  * Hệ thống bên ngoài mà một tool MCP tác động tới. Mỗi hệ thống thuộc đúng một MCP source
  * (xem `McpToolRouter`), nên đây cũng là khoá để tìm URL đích cho preview.
  */
-export const MCP_TARGET_SYSTEMS = ['jira', 'confluence', 'redmine', 'xwiki'] as const
+export const MCP_TARGET_SYSTEMS = [
+  'jira',
+  'confluence',
+  'redmine',
+  'xwiki',
+  'outlook',
+  'teams',
+  'sdp',
+] as const
 export type McpTargetSystem = (typeof MCP_TARGET_SYSTEMS)[number]
+
+/**
+ * Hệ thống mà nội dung chỉ được tới provider NỘI BỘ (openspec `connect-microsoft-365-and-sdp`, D9).
+ *
+ * Mail, chat và ticket là nội dung người ngoài viết về công việc của tổ chức — cùng hạng với tri
+ * thức nghiệp vụ. Với provider ngoài, tool của các hệ thống này không có trong khối `tools` và bị
+ * từ chối lúc chạy. Nới ra là quyết định của ATTT (câu hỏi mở Q2), không phải một tham số.
+ */
+export const INTERNAL_ONLY_TARGET_SYSTEMS: readonly McpTargetSystem[] = ['outlook', 'teams', 'sdp']
+
+export function isTargetSystemAllowedForProvider(
+  system: McpTargetSystem,
+  provider: LlmProvider,
+): boolean {
+  return !isExternalProvider(provider) || !INTERNAL_ONLY_TARGET_SYSTEMS.includes(system)
+}
 
 export function isLlmConnection(type: ConnectionType): type is LlmProvider {
   return (LLM_PROVIDERS as readonly string[]).includes(type)
@@ -806,7 +856,7 @@ export function isLlmConnection(type: ConnectionType): type is LlmProvider {
  * username — nó xác thực bằng một bearer token duy nhất (§ADR-0005), giống cách LLM provider
  * xác thực bằng API key. Gộp chung với `!isLlmConnection` sẽ vô tình bắt nhập username cho nó.
  */
-const CONNECTIONS_REQUIRING_USERNAME: readonly ConnectionType[] = ['jira', 'confluence']
+const CONNECTIONS_REQUIRING_USERNAME: readonly ConnectionType[] = ['jira', 'confluence', 'sdp']
 export function requiresUsername(type: ConnectionType): boolean {
   return CONNECTIONS_REQUIRING_USERNAME.includes(type)
 }
@@ -899,7 +949,9 @@ export interface ModelConfig {
 // ── Bản tin công việc cá nhân (openspec `add-daily-briefing`) ─────────────
 
 export type BriefingGroupName = 'overdue' | 'due_today' | 'due_this_week' | 'in_progress'
-export type BriefingSourceName = 'commitment' | 'redmine'
+/** Nguồn tạo mục việc (`commitment`, `redmine`, `sdp`) và nguồn khối phụ (`calendar`, `mail`, `teams`). */
+export type BriefingSourceName = 'commitment' | 'redmine' | 'sdp' | 'calendar' | 'mail' | 'teams'
+export type BriefingItemSourceName = 'commitment' | 'redmine' | 'sdp'
 export type BriefingReasonKindName =
   'overdue' | 'due_today' | 'due_this_week' | 'in_progress' | 'check_in_due'
 
@@ -931,9 +983,23 @@ export interface BriefingReasonView {
   readonly days: number | null
 }
 
+/**
+ * Ngữ cảnh hồ sơ của một mục cam kết (openspec `connect-today-commitments-and-cases`).
+ *
+ * `unavailable` nghĩa là đọc metadata hồ sơ thất bại — KHÔNG phải hồ sơ đã bị xoá (xoá hồ sơ gỡ
+ * liên kết ở DB, nên mục đó đơn giản là không có `case`).
+ */
+export type BriefingCaseView =
+  | { readonly id: string; readonly title: string; readonly status: 'ok' }
+  | { readonly id: string; readonly title: null; readonly status: 'unavailable' }
+
 export interface BriefingItemView {
   readonly id: string
-  readonly source: BriefingSourceName
+  readonly source: BriefingItemSourceName
+  /** Id cam kết gốc với nguồn `commitment`; `null` với Redmine. */
+  readonly commitmentId: string | null
+  /** Hồ sơ liên kết; luôn `null` khi BA Workbench tắt. */
+  readonly case: BriefingCaseView | null
   readonly title: string
   readonly detail: string | null
   /** Issue key với nguồn Jira. */
@@ -986,6 +1052,33 @@ export interface DailyBriefingView {
   /** Trạng thái từng nguồn, kể cả nguồn hỏng — luôn đủ mọi nguồn đã biết. */
   readonly sources: readonly BriefingSourceStateView[]
   readonly summary: BriefingSummaryView
+  /** Lịch họp hôm nay (Outlook), sắp theo giờ bắt đầu. Rỗng khi nguồn `calendar` không ok. */
+  readonly agenda: readonly BriefingAgendaEventView[]
+  /** Mail và chat Teams cần chú ý. Chỉ metadata — KHÔNG có nội dung tin nhắn (spec bản tin). */
+  readonly attention: readonly BriefingAttentionItemView[]
+}
+
+export interface BriefingAgendaEventView {
+  readonly id: string
+  readonly subject: string
+  /** Giờ địa phương `YYYY-MM-DDTHH:mm:ss` theo múi giờ máy (Graph `Prefer: outlook.timezone`). */
+  readonly start: string | null
+  readonly end: string | null
+  readonly allDay: boolean
+  readonly location: string | null
+  /** Có link họp Teams. */
+  readonly online: boolean
+}
+
+export interface BriefingAttentionItemView {
+  readonly id: string
+  readonly source: 'mail' | 'teams'
+  /** Tiêu đề mail hoặc tên chat. */
+  readonly title: string
+  readonly from: string | null
+  readonly at: string | null
+  /** `webLink`/`webUrl` của Graph; main kiểm host Microsoft trước khi mở. */
+  readonly url: string | null
 }
 
 /** Chỉ giữ schema thật sự được dùng ở biên IPC. */
@@ -1000,3 +1093,33 @@ export const baKnowledgeStatusSchema = z.enum(BA_KNOWLEDGE_STATUSES)
 export const baKnowledgeSourceKindSchema = z.enum(BA_KNOWLEDGE_SOURCE_KINDS)
 export const baKnowledgeLinkKindSchema = z.enum(BA_KNOWLEDGE_LINK_KINDS)
 export const baDocumentKindSchema = z.enum(BA_DOCUMENT_KINDS)
+
+/**
+ * Trạng thái kết nối Microsoft 365 hiển thị ở Cài đặt (openspec `connect-microsoft-365-and-sdp`).
+ * Không có token nào ở đây — chỉ trạng thái và tài khoản đang hành động.
+ */
+export const M365_STATES = [
+  /** Policy chưa có clientId/tenantId. */
+  'not_configured',
+  /** Không có broker WAM (không phải Windows). */
+  'unsupported_platform',
+  'disconnected',
+  'connecting',
+  'connected',
+  /** Đã từng kết nối nhưng lấy token im lặng thất bại — cần người dùng bấm "Kết nối" lại. */
+  'unauthenticated',
+  'error',
+] as const
+export type M365State = (typeof M365_STATES)[number]
+
+export interface M365Account {
+  readonly name: string
+  /** UPN, ví dụ `a.nguyen@corp.vn`. */
+  readonly username: string
+}
+
+export interface M365Status {
+  readonly state: M365State
+  readonly account?: M365Account
+  readonly errorCode?: ErrorCode
+}

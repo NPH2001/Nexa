@@ -11,6 +11,8 @@
     "package:win": "electron-vite build"
   },
   "dependencies": {
+    "@azure/msal-node": "7.2.3",
+    "@azure/msal-node-extensions": "5.6.3",
     "@nexa/agent-runtime": "workspace:*",
     "@nexa/atlassian-mcp-manager": "workspace:*",
     "@nexa/ba-kit": "workspace:*",
@@ -21,8 +23,10 @@
     "@nexa/llm-client": "workspace:*",
     "@nexa/local-store": "workspace:*",
     "@nexa/mcp-client": "workspace:*",
+    "@nexa/microsoft-graph": "workspace:*",
     "@nexa/observability": "workspace:*",
     "@nexa/security": "workspace:*",
+    "@nexa/servicedesk-plus": "workspace:*",
     "@nexa/shared-types": "workspace:*",
     "@nexa/work-mcp-servers": "workspace:*",
     "mammoth": "^1.9.0",

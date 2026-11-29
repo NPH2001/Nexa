@@ -16,6 +16,10 @@ export const IPC_CHANNEL_NAMES = [
   'chatgpt:login',
   'chatgpt:logout',
 
+  'm365:status',
+  'm365:connect',
+  'm365:disconnect',
+
   'model:list',
   'model:add',
   'model:remove',

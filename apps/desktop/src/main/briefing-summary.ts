@@ -49,7 +49,12 @@ const GROUP_LABELS = {
 } as const
 
 function describeItem(item: BriefingItem): string {
-  const where = item.source === 'redmine' ? `${item.reference ?? 'Redmine'}: ` : ''
+  const where =
+    item.source === 'redmine'
+      ? `${item.reference ?? 'Redmine'}: `
+      : item.source === 'sdp'
+        ? `SDP ${item.reference ?? ''}: `
+        : ''
   const when =
     item.reason.days === null
       ? ''

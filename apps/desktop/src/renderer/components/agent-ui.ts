@@ -42,6 +42,10 @@ export const TOOL_CEILING_LABELS: Record<Agent['toolCeiling'], string> = {
   'redmine-full': 'Redmine — đọc và ghi',
   'xwiki-read': 'XWiki — chỉ đọc',
   'xwiki-full': 'XWiki — đọc và ghi',
+  'm365-read': 'Outlook và Teams — chỉ đọc',
+  'm365-full': 'Outlook và Teams — đọc, gửi mail và nhắn tin',
+  'sdp-read': 'ServiceDesk Plus — chỉ đọc',
+  'sdp-full': 'ServiceDesk Plus — đọc và ghi',
 }
 
 /** Thứ tự hiển thị trong ô chọn: an toàn nhất trước. */
@@ -51,10 +55,14 @@ export const TOOL_CEILING_OPTIONS: readonly Agent['toolCeiling'][] = [
   'confluence-read',
   'redmine-read',
   'xwiki-read',
+  'm365-read',
+  'sdp-read',
   'jira-full',
   'confluence-full',
   'redmine-full',
   'xwiki-full',
+  'm365-full',
+  'sdp-full',
   'all',
 ]
 

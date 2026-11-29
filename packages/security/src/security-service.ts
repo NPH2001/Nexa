@@ -38,6 +38,8 @@ export interface SecurityServiceOptions {
  * Bảng tra thay vì chuỗi if: thêm provider mới thì TypeScript bắt buộc điền mã cho nó, không
  * thể lặng lẽ rơi vào nhánh `else` sai.
  */
+const M365_TOKEN_CACHE_REF = 'secure://microsoft365/msal-cache'
+
 const MISSING_CREDENTIAL_CODE: Readonly<Record<ConnectionType, ErrorCode>> = {
   litellm: ERROR_CODES.LITELLM_CONFIG_REQUIRED,
   openai: ERROR_CODES.OPENAI_CONFIG_REQUIRED,
@@ -46,6 +48,7 @@ const MISSING_CREDENTIAL_CODE: Readonly<Record<ConnectionType, ErrorCode>> = {
   mcpGateway: ERROR_CODES.MCP_GATEWAY_CONFIG_REQUIRED,
   redmine: ERROR_CODES.REDMINE_CONFIG_REQUIRED,
   xwiki: ERROR_CODES.XWIKI_CONFIG_REQUIRED,
+  sdp: ERROR_CODES.SDP_CONFIG_REQUIRED,
 }
 
 /**
@@ -73,7 +76,11 @@ export class SecurityService {
       })
     }
     if (!this.backend.isAvailable()) {
-      this.log.security(SECURITY_EVENTS.masterKeyUnavailable, { backend: this.backend.name }, 'error')
+      this.log.security(
+        SECURITY_EVENTS.masterKeyUnavailable,
+        { backend: this.backend.name },
+        'error',
+      )
       throw new NexaError(ERROR_CODES.SECRET_UNAVAILABLE, {
         safeDetail: `secure storage backend "${this.backend.name}" unavailable`,
       })
@@ -160,11 +167,7 @@ export class SecurityService {
     try {
       value = this.backend.get(credentialRef(type))
     } catch (cause) {
-      this.log.security(
-        SECURITY_EVENTS.credentialReadFailed,
-        { connectionType: type },
-        'error',
-      )
+      this.log.security(SECURITY_EVENTS.credentialReadFailed, { connectionType: type }, 'error')
       throw NexaError.wrap(cause, ERROR_CODES.SECRET_UNAVAILABLE)
     }
     if (value === null) {
@@ -193,6 +196,28 @@ export class SecurityService {
       connectionType: type,
       ref: refFingerprint(ref),
     })
+  }
+
+  /**
+   * Cache MSAL của Microsoft 365 (openspec `connect-microsoft-365-and-sdp`, D2/D10). Microsoft 365
+   * không phải một `ConnectionType` — không có URL hay secret người dùng nhập — nên nó có ref riêng.
+   * Với broker WAM, refresh token nằm trong kho của Windows; blob này chủ yếu là metadata tài khoản.
+   * Main process đọc/ghi nó qua plugin cache của MSAL; không bao giờ qua IPC.
+   */
+  readTokenCache(): string | null {
+    try {
+      return this.backend.get(M365_TOKEN_CACHE_REF)
+    } catch {
+      return null
+    }
+  }
+
+  saveTokenCache(value: string): void {
+    this.backend.set(M365_TOKEN_CACHE_REF, value)
+  }
+
+  deleteTokenCache(): void {
+    this.backend.delete(M365_TOKEN_CACHE_REF)
   }
 
   /**

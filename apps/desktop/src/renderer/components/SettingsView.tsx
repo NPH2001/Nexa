@@ -19,6 +19,7 @@ import {
   type SettingsTab as Tab,
 } from './settings-groups-ui.js'
 import { ChatGptAccountPanel } from './ChatGptAccountPanel.js'
+import { M365Panel } from './M365Panel.js'
 import { ConnectionForm } from './ConnectionForm.js'
 import { DataPanel } from './DataPanel.js'
 import { DiagnosticsPanel } from './DiagnosticsPanel.js'
@@ -277,8 +278,7 @@ export function SettingsView(props: {
           <>
             {(() => {
               const gateway = connections.find((c) => c.type === 'mcpGateway')
-              const gatewayReady =
-                gateway !== undefined && gateway.enabled && gateway.hasCredential
+              const gatewayReady = gateway !== undefined && gateway.enabled && gateway.hasCredential
               return gatewayReady ? null : (
                 <p className="external-warning" role="note">
                   ⚠ Redmine đi qua MCP Gateway của tổ chức, nhưng MCP Gateway chưa được bật hoặc
@@ -318,6 +318,24 @@ export function SettingsView(props: {
             connection={connections.find((c) => c.type === 'xwiki') ?? null}
             onChanged={reload}
             onRemoved={() => setConnections((current) => current.filter((c) => c.type !== 'xwiki'))}
+            onError={props.onError}
+            onToast={props.onToast}
+          />
+        )}
+
+        {tab === 'm365' && <M365Panel onError={props.onError} onToast={props.onToast} />}
+
+        {tab === 'sdp' && (
+          <ConnectionForm
+            type="sdp"
+            title="Kết nối ServiceDesk Plus"
+            description="Nexa gọi REST API của ServiceDesk Plus on-prem bằng PAT (technician authtoken) của chính bạn — quyền thao tác đúng bằng quyền tài khoản technician của bạn. Tên tài khoản dùng để biết request nào được giao cho bạn. Nội dung ticket chỉ được gửi tới model nội bộ. Thêm ghi chú hay đổi trạng thái/độ ưu tiên/người xử lý luôn phải qua bước xem trước và xác nhận; Nexa không tạo, đóng hay xoá request."
+            urlLabel="ServiceDesk Plus URL (https://…)"
+            secretLabel="PAT (technician authtoken)"
+            requiresUsername
+            connection={connections.find((c) => c.type === 'sdp') ?? null}
+            onChanged={reload}
+            onRemoved={() => setConnections((current) => current.filter((c) => c.type !== 'sdp'))}
             onError={props.onError}
             onToast={props.onToast}
           />
