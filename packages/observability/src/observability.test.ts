@@ -64,7 +64,9 @@ describe('Redactor — theo giá trị đã đăng ký', () => {
   it('thay secret nằm lẫn trong chuỗi tự do', () => {
     const r = new Redactor()
     r.registerSecret('PAT-bi-mat-0123456789')
-    expect(r.redactString('Gọi Jira với PAT-bi-mat-0123456789 thất bại')).not.toContain('PAT-bi-mat')
+    expect(r.redactString('Gọi Jira với PAT-bi-mat-0123456789 thất bại')).not.toContain(
+      'PAT-bi-mat',
+    )
   })
 
   it('thay secret dài trước, không cắt vụn secret ngắn trùng tiền tố', () => {
@@ -152,7 +154,9 @@ describe('Redactor — theo pattern (secret chưa kịp đăng ký)', () => {
     const name = 'x-mcp-atlassian-x-atlassian-jira-personal-token'
     expect(name.length).toBeGreaterThan(40)
     expect(r.redactString(name)).toBe(name)
-    expect(r.redactString('x-mcp-atlassian-x-atlassian-confluence-ssl-verify')).toContain('ssl-verify')
+    expect(r.redactString('x-mcp-atlassian-x-atlassian-confluence-ssl-verify')).toContain(
+      'ssl-verify',
+    )
   })
 
   it('vẫn che secret có gạch nối nhưng không phải định danh nhiều từ', () => {
@@ -294,6 +298,27 @@ describe('FileSink', () => {
     const files = readdirSync(dir).filter((f) => f.endsWith('.log'))
     expect(files.length).toBeGreaterThan(1)
     expect(files.length).toBeLessThanOrEqual(4)
+  })
+
+  it('prune theo số ngày người dùng chọn, không theo mặc định lúc khởi tạo (trục 6, O2)', () => {
+    const tenDaysAgo = (Date.now() - 10 * 24 * 60 * 60 * 1000) / 1000
+    const old = join(dir, 'nexa.2.log')
+    writeFileSync(old, '{}\n')
+    utimesSync(old, tenDaysAgo, tenDaysAgo)
+    const sink = new FileSink({ dir, retentionDays: 14 })
+    expect(readdirSync(dir)).toContain('nexa.2.log')
+
+    sink.prune(30)
+    expect(readdirSync(dir)).toContain('nexa.2.log')
+    sink.prune(7)
+    expect(readdirSync(dir)).not.toContain('nexa.2.log')
+  })
+
+  it('prune không ném khi thư mục log biến mất', () => {
+    const sink = new FileSink({ dir })
+    rmSync(dir, { recursive: true, force: true })
+
+    expect(() => sink.prune(7)).not.toThrow()
   })
 
   it('dọn log quá hạn lúc khởi tạo', () => {

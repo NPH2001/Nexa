@@ -153,4 +153,11 @@ quyền để tự cập nhật, và IT kiểm soát được phiên bản đang
 
 Nếu bật auto-update, xem `docs/integration/README.md` mục 4 để biết định dạng manifest.
 
+Lưu ý: kiểm tra manifest — kể cả lệnh **thu hồi** (`rollbackTo`, `minimumSupportedVersion`) — chỉ
+chạy khi `autoUpdate` bật. Ví dụ `policy.json` ở trên ép `"autoUpdate": false`, nên với cấu hình
+đó `updateManifestUrl` không có tác dụng và không có đường chặn từ xa. Muốn giữ đường thu hồi mà
+vẫn để IT tự phân phối, ép `"autoUpdate": true`: Nexa chỉ kiểm manifest và chặn bản bị thu hồi,
+không tự tải hay cài gì (bản hiện tại không có đường tải gói: `verifyPackage` chưa được nơi nào
+gọi; bản mới chỉ được báo cho người dùng).
+
 Khi cần thu hồi một bản đã phát hành: `docs/operations/release-recall.md`.

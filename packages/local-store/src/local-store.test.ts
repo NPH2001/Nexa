@@ -1134,16 +1134,15 @@ describe('DB có schema mới hơn app (T14, O1)', () => {
   })
 
   /**
-   * Lỗi đã biết — O1. `it.fails` xanh khi lỗi còn đó; sửa xong thì gỡ `.fails`.
-   * Hiện ném `LOCAL_DB_LOCKED` ("Đóng các phiên bản Nexa khác đang chạy rồi thử lại", retryable)
-   * — sai nguyên nhân: Nexa đã giữ khoá một instance, và thử lại không bao giờ được.
+   * O1: từng ném `LOCAL_DB_LOCKED` ("Đóng các phiên bản Nexa khác đang chạy rồi thử lại",
+   * retryable) — sai nguyên nhân, vì Nexa đã giữ khoá một instance và thử lại không bao giờ được.
    */
-  it.fails('lỗi nói đúng nguyên nhân: bản Nexa này cũ hơn dữ liệu', () => {
+  it('lỗi nói đúng nguyên nhân: bản Nexa này cũ hơn dữ liệu', () => {
     const db = storeFromNewerApp()
 
     const error = reopen(db.path) as { code?: string; retryable?: boolean }
 
-    expect(error.code).not.toBe('LOCAL_DB_LOCKED')
+    expect(error.code).toBe('LOCAL_DB_NEWER_THAN_APP')
     expect(error.retryable).toBe(false)
     db.cleanup()
   })

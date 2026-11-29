@@ -3,17 +3,17 @@
 - Ngày: 2026-11-29 · Nhánh: `feat/connect-m365-sdp` (sau commit `8f7619d`)
 - Phạm vi: cập nhật và thu hồi phiên bản, migration, lưu giữ log, vòng đời tiến trình con, đường
   khởi động lỗi. Câu hỏi dẫn đường: **khi có sự cố thật, quy trình đã viết có chạy được không?**
-- Trạng thái: **chưa sửa gì.** O1 có test `it.fails` khoá lại (`local-store.test.ts`).
+- Trạng thái: **O1, O2, O3 đã sửa** (2026-11-29). Còn chờ quyết định: sao lưu DB trước migration (O1 bước 3).
 
 ## Tóm tắt
 
 | #   | Mức | Phát hiện                                                                                                  |
 | --- | --- | ---------------------------------------------------------------------------------------------------------- |
-| O1  | 🟠  | Thu hồi một bản có migration bằng cách "cài lại bản cũ" làm Nexa không mở được, và lỗi chỉ sai nguyên nhân |
-| O2  | 🟡  | "Giữ log chẩn đoán 7/14/30 ngày" không áp lên file log — file luôn giữ 14 ngày                             |
-| O3  | 🟡  | Thu hồi từ xa phụ thuộc cờ người dùng tắt được, trừ khi IT khoá bằng `forcedFeatures`                      |
+| O1  | ✅  | Thu hồi một bản có migration bằng cách "cài lại bản cũ" làm Nexa không mở được, và lỗi chỉ sai nguyên nhân |
+| O2  | ✅  | "Giữ log chẩn đoán 7/14/30 ngày" không áp lên file log — file luôn giữ 14 ngày                             |
+| O3  | ✅  | Thu hồi từ xa phụ thuộc cờ người dùng tắt được, trừ khi IT khoá bằng `forcedFeatures`                      |
 
-## O1 🟠 Thu hồi xuyên migration
+## O1 ✅ Thu hồi xuyên migration
 
 `release-recall.md` bước 2 đặt `rollbackTo` trong manifest; bản bị thu hồi hiện "Hãy cài lại bản
 X" rồi đóng. Tài liệu không nhắc tới schema DB. Nhưng nếu bản bị thu hồi có migration (chỉ riêng
@@ -46,7 +46,12 @@ phải nói đúng nguyên nhân, không retryable).
    cũ có đường khôi phục — đổi lại mất dữ liệu phát sinh sau khi nâng cấp. Cần quyết định của
    người vận hành, không làm mặc định.
 
-## O2 🟡 Lưu giữ log không khớp UI
+**Đã sửa (bước 1, 2):** `release-recall.md` có cách c) — bản bị thu hồi có migration thì chỉ roll
+forward, kèm cách kiểm `LATEST_SCHEMA_VERSION`. `LocalStore` ném `LOCAL_DB_NEWER_THAN_APP`
+(không retryable, hint "đừng xoá thư mục dữ liệu"); `it.fails` đã thành test hợp đồng. Bước 3 chờ
+quyết định.
+
+## O2 ✅ Lưu giữ log không khớp UI
 
 Màn Dữ liệu có ô "Giữ log chẩn đoán" (7/14/30 ngày, `logRetentionDays`). Giá trị đó chỉ dọn bảng
 `local_audit` (`retention.ts:43`). File `logs/nexa*.log` được dọn bởi `FileSink` với
@@ -57,7 +62,11 @@ thì file đã mất từ ngày 15.
 **Đề xuất:** `FileSink` thêm `prune(days)`; `scheduleRetention` gọi nó cùng nhịp với dọn audit
 (lúc khởi động và mỗi 6 giờ).
 
-## O3 🟡 Thu hồi từ xa là tuỳ chọn của người dùng
+**Đã sửa:** `FileSink.prune(days)` (không ném khi thư mục log biến mất — nó chạy từ timer);
+`scheduleRetention` gọi `fileSink?.prune(settings.logRetentionDays)`. Test: prune theo số ngày
+truyền vào, và một test wiring khẳng định nhịp dọn có gọi nó.
+
+## O3 ✅ Thu hồi từ xa là tuỳ chọn của người dùng
 
 `rollback-required`/`unsupported-client` chỉ chạy khi `policy.updateManifestUrl` có **và**
 `features.autoUpdate` bật — cờ mặc định tắt, và người dùng tự bật/tắt được. `release-recall.md`
@@ -65,6 +74,10 @@ có cảnh báo điều này (đánh đổi có ý thức của A8). Thiếu m�
 lực thì phải **khoá** cờ qua `forcedFeatures: { "autoUpdate": true }` trong `policy.json` — chỉ khai
 `updateManifestUrl` thì người dùng tắt cờ là thoát. Đề xuất: thêm câu đó vào `release-recall.md`
 và `it-deployment.md`.
+
+**Đã sửa:** cả hai tài liệu có câu về `forcedFeatures: { "autoUpdate": true }`. `it-deployment.md`
+còn ghi rõ ví dụ `policy.json` của chính nó (ép `autoUpdate: false` nhưng khai `updateManifestUrl`)
+không có đường chặn từ xa, và ép `true` thì Nexa chỉ kiểm manifest, không tự tải hay cài gì.
 
 ## Những gì đã đứng vững
 

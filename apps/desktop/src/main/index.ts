@@ -198,6 +198,8 @@ function scheduleRetention(activeServices: NexaServices): void {
       historyRetentionDays: settings.features.storeHistory ? settings.historyRetentionDays : 1,
       logRetentionDays: settings.logRetentionDays,
     })
+    // "Giữ log chẩn đoán" trên màn Dữ liệu áp lên cả file log, không chỉ bảng audit (trục 6, O2).
+    activeServices.fileSink?.prune(settings.logRetentionDays)
     activeServices.guard.sweepExpired()
   }
 

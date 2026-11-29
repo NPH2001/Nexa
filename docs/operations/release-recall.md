@@ -59,9 +59,24 @@ Máy đang chạy 1.3.0 sẽ nhận trạng thái `rollback-required`, hiện di
 
 Mọi bản cũ hơn 1.3.1 nhận `unsupported-client` và bị chặn.
 
+**c) Bản bị thu hồi có migration DB** → **không dùng `rollbackTo`; phát hành bản vá (cách b).**
+
+Bản bị thu hồi đã nâng schema `nexa.db` trên mọi máy từng mở nó. Bản cũ hơn gặp DB mới hơn sẽ từ
+chối mở để không ghi hỏng dữ liệu (`LOCAL_DB_NEWER_THAN_APP`) — tức là làm đúng cách a) thì **mọi
+người dùng bị khoá khỏi Nexa**, và cách duy nhất để mở lại là xoá dữ liệu.
+
+Kiểm trước khi chọn cách a): so `LATEST_SCHEMA_VERSION` (`packages/local-store/src/migrations.ts`)
+của bản bị thu hồi với bản đích. Khác nhau ⇒ chỉ được roll forward: bản vá mang version cao hơn,
+giữ nguyên migration của bản bị thu hồi (sửa lỗi bằng migration mới nếu cần, không gỡ migration
+cũ). Nguồn: phản biện trục 6, O1.
+
 > ⚠️ **Cả hai công tắc chỉ có tác dụng khi `autoUpdate` đang BẬT và `updateManifestUrl` đã được
 > khai trong `policy.json`.** Mặc định của Nexa là tắt. Nếu tổ chức để mặc định thì **không có
 > đường chặn từ xa** — phải đẩy bản vá qua IT và thông báo trực tiếp.
+>
+> `autoUpdate` là cờ người dùng tự bật/tắt được. Muốn đường chặn từ xa có hiệu lực trên **mọi**
+> máy, IT phải khoá nó: `"forcedFeatures": { "autoUpdate": true }`. Chỉ khai `updateManifestUrl`
+> thì người dùng tắt cờ là thoát khỏi lệnh thu hồi.
 >
 > Đây là đánh đổi có ý thức của A8, không phải thiếu sót. Nhưng nó cần được biết trước khi có
 > sự cố, không phải trong lúc có sự cố.

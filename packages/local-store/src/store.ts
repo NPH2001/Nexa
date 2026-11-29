@@ -87,7 +87,7 @@ export class LocalStore {
     if (current > LATEST_SCHEMA_VERSION) {
       // Người dùng vừa cài đè một bản Nexa CŨ hơn lên dữ liệu mới. Ghi tiếp là hỏng dữ liệu.
       // §16: "Local DB bị khóa/hỏng → Khởi động chế độ chẩn đoán; không ghi đè."
-      throw new NexaError(ERROR_CODES.LOCAL_DB_LOCKED, {
+      throw new NexaError(ERROR_CODES.LOCAL_DB_NEWER_THAN_APP, {
         safeDetail: `database schema v${current} is newer than this app (v${LATEST_SCHEMA_VERSION})`,
       })
     }

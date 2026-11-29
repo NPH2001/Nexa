@@ -114,6 +114,13 @@ describe('vòng đời tiến trình', () => {
     expect(handler, "không tìm thấy handler 'before-quit'").not.toBe('')
     expect(handler).toContain('tray?.dispose()')
   })
+
+  // Phản biện trục 6, O2: "Giữ log chẩn đoán" trên màn Dữ liệu phải áp lên cả file log.
+  it('nhịp dọn dữ liệu dọn cả file log theo logRetentionDays', () => {
+    const fn = /function scheduleRetention\([\s\S]*?\n\}/.exec(main)?.[0] ?? ''
+    expect(fn, "không tìm thấy 'scheduleRetention'").not.toBe('')
+    expect(fn).toContain('fileSink?.prune(settings.logRetentionDays)')
+  })
 })
 
 describe('feature flag', () => {

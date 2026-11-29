@@ -18,6 +18,12 @@ export const ERROR_CODES = {
   TOOL_APPROVAL_REQUIRED: 'TOOL_APPROVAL_REQUIRED',
   TOOL_EXECUTION_UNCERTAIN: 'TOOL_EXECUTION_UNCERTAIN',
   LOCAL_DB_LOCKED: 'LOCAL_DB_LOCKED',
+  /**
+   * DB do một bản Nexa mới hơn tạo (thường sau khi thu hồi phiên bản rồi cài lại bản cũ — phản biện
+   * trục 6, O1). Tách khỏi `LOCAL_DB_LOCKED`: thử lại không bao giờ được, và việc người dùng hay
+   * làm khi "DB hỏng" — xoá thư mục dữ liệu — là mất hết.
+   */
+  LOCAL_DB_NEWER_THAN_APP: 'LOCAL_DB_NEWER_THAN_APP',
   MCP_SERVER_UNAVAILABLE: 'MCP_SERVER_UNAVAILABLE',
 
   // ── Nhóm B: bổ sung ─────────────────────────────────────────────────────
@@ -257,6 +263,11 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCode, ErrorMeta>> = {
     message: 'Không mở được cơ sở dữ liệu cục bộ.',
     retryable: true,
     hint: 'Đóng các phiên bản Nexa khác đang chạy rồi thử lại.',
+  },
+  LOCAL_DB_NEWER_THAN_APP: {
+    message: 'Dữ liệu trên máy được tạo bởi một bản Nexa mới hơn bản đang chạy.',
+    retryable: false,
+    hint: 'Hãy liên hệ IT để cài đúng phiên bản được chỉ định. Đừng xoá thư mục dữ liệu của Nexa — dữ liệu vẫn còn nguyên.',
   },
   MCP_SERVER_UNAVAILABLE: {
     message: 'Không khởi động hoặc kết nối được MCP Atlassian.',
