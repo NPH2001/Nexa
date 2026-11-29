@@ -286,11 +286,14 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
   const tracker = new OperationTracker(logger)
   const codexChatDir = join(userData, 'codex-chat-workspace')
   mkdirSync(codexChatDir, { recursive: true, mode: 0o700 })
+  const codexHome = join(userData, 'codex-home')
+  mkdirSync(codexHome, { recursive: true, mode: 0o700 })
   const chatgpt = new ChatGptAccountService({
     logger,
     appVersion: app.getVersion(),
     openExternal: (url) => shell.openExternal(url),
     chatCwd: codexChatDir,
+    codexHome,
   })
 
   const services: NexaServices = {

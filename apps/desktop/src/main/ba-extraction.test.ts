@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { ChatRequest, ChatResult } from '@nexa/llm-client'
 import { BaDocumentRepository } from '@nexa/local-store'
-import { DEFAULT_APP_SETTINGS } from '@nexa/shared-types'
+import { DEFAULT_APP_SETTINGS, type LlmProvider } from '@nexa/shared-types'
 import { BaExtractionJob, MAX_EXTRACTION_ATTEMPTS, type ExtractionLlm } from './ba-extraction.js'
 import { makeTempStore, type TempStore } from '../../../../tests/support/factories.js'
 
@@ -42,11 +42,11 @@ function useCaseJson(id: string, name: string): string {
   })
 }
 
-function makeJob(llm: ExtractionLlm, store: TempStore) {
+function makeJob(llm: ExtractionLlm, store: TempStore, provider: LlmProvider = 'litellm') {
   const documents = new BaDocumentRepository(store.store)
   const job = new BaExtractionJob({
     documents,
-    resolveModel: () => ({ modelId: 'model-a', provider: 'litellm' }),
+    resolveModel: () => ({ modelId: 'model-a', provider }),
     buildLlmClient: () => llm,
     settings: () => DEFAULT_APP_SETTINGS,
     logger: store.store.log,
@@ -178,6 +178,24 @@ describe('job trích xuất', () => {
     const { job, documentId } = makeJob(llm, ctx)
 
     await expect(job.run(documentId, '   \n\n  ')).rejects.toThrow()
+    expect(llm.requests).toHaveLength(0)
+  })
+})
+
+/**
+ * Lỗi đã biết — phản biện trục 1, F3. `it.fails` xanh khi lỗi còn đó; sửa xong thì gỡ `.fails`.
+ *
+ * Spec `ba-knowledge-base` loại tri thức nghiệp vụ khỏi context của provider ngoài, nhưng job này
+ * gửi chính tài liệu nguồn sinh ra tri thức đó tới model mặc định, bất kể provider. Job checklist
+ * ngân hàng (`bank-checklist.ts`) đã chặn đúng cách: chỉ chạy với LiteLLM.
+ */
+describe('ranh giới dữ liệu (lỗi đã biết F3)', () => {
+  it.fails('không gửi tài liệu BA tới provider ngoài tổ chức', async () => {
+    ctx = makeTempStore()
+    const llm = new FakeLlm([useCaseJson('uc-1', 'Khách hàng đặt đơn')])
+    const { job, documentId } = makeJob(llm, ctx, 'openai')
+
+    await job.run(documentId, '# US-01\nQuy trình duyệt hạn mức nội bộ.').catch(() => undefined)
     expect(llm.requests).toHaveLength(0)
   })
 })

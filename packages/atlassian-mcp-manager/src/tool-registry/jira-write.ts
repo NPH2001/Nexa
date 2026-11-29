@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ERROR_CODES, NexaError } from '@nexa/shared-types'
 import type {
   LookupContext,
   PreviewContext,
@@ -10,6 +11,8 @@ import {
   asRecord,
   escapeJql,
   formatJqlDate,
+  parseJsonish,
+  pickPath,
   summarizeGeneric,
   toJsonSchema,
   truncateField,
@@ -821,19 +824,7 @@ export function buildJiraWriteTools(jiraBaseUrl: string): ToolDefinition[] {
       }),
       jsonSchema: toJsonSchema({ issue_key: { type: 'string' } }, ['issue_key']),
       requiredFeature: 'jiraWorkflow',
-      buildPreview: (input, ctx) =>
-        previewSimpleAction({
-          toolName: 'jira_delete_issue',
-          ctx,
-          action: `Xoá vĩnh viễn ${(input as { issue_key: string }).issue_key}`,
-          fields: recordFields(input),
-          changeLabel: (input as { issue_key: string }).issue_key,
-          after: 'đã xoá vĩnh viễn',
-          impactWarning:
-            'Không thể hoàn tác. Toàn bộ comment, worklog, attachment của issue cũng mất theo.',
-          reversible: false,
-          riskLevel: 'DESTRUCTIVE',
-        }),
+      buildPreview: (input, ctx) => previewDeleteIssue(input as { issue_key: string }, ctx),
       summarizeResult: (raw) => summarizeGeneric(raw),
     },
   ]
@@ -1256,6 +1247,47 @@ function previewSimpleAction(opts: {
     reversible: opts.reversible,
     riskLevel: opts.riskLevel ?? 'WRITE_LOW',
   })
+}
+
+/**
+ * Xoá vĩnh viễn phải hiện TÊN của issue, không chỉ key (phản biện trục 2, A1). Không đọc được
+ * issue thì từ chối dựng preview: người dùng không xác nhận được thứ chỉ hiện bằng một mã.
+ */
+async function previewDeleteIssue(
+  input: { issue_key: string },
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
+  let issue: Record<string, unknown> | null = null
+  try {
+    issue = parseJsonish(await ctx.readTool('jira_get_issue', { issue_key: input.issue_key }))
+  } catch {
+    issue = null
+  }
+  const summary = issue === null ? '' : pickPath(issue, ['summary'], ['fields', 'summary'])
+  if (issue === null || summary === '') {
+    throw new NexaError(ERROR_CODES.TOOL_TARGET_UNVERIFIED, {
+      safeDetail: 'jira_delete_issue: could not read the issue summary',
+    })
+  }
+  const status = pickPath(issue, ['status'], ['status', 'name'], ['fields', 'status', 'name'])
+
+  return {
+    toolName: 'jira_delete_issue',
+    targetSystem: 'jira',
+    targetSystemUrl: ctx.targetSystemUrl,
+    action: `Xoá vĩnh viễn ${input.issue_key} — "${summary}"`,
+    actingAccount: ctx.actingAccount,
+    payloadFields: [
+      { label: 'Issue', value: input.issue_key },
+      { label: 'Tiêu đề', value: summary },
+      ...(status === '' ? [] : [{ label: 'Trạng thái', value: status }]),
+    ],
+    changes: [{ field: input.issue_key, before: summary, after: 'đã xoá vĩnh viễn' }],
+    impactWarning:
+      'Không thể hoàn tác. Toàn bộ comment, worklog, attachment của issue cũng mất theo.',
+    reversible: false,
+    riskLevel: 'DESTRUCTIVE',
+  }
 }
 
 function previewBatchCreateIssues(

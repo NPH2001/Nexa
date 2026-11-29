@@ -1067,3 +1067,31 @@ describe('migration v2 — nâng cấp từ một DB v1 có dữ liệu', () => 
     expect(repo.getDefaultModel(ctx.profileId)?.modelId).toBe('model-noi-bo')
   })
 })
+
+describe('nhãn phạm vi dữ liệu của hội thoại (migration v18, F2)', () => {
+  it('mặc định là standard và chỉ nâng được, không hạ', () => {
+    ctx = makeTempStore()
+    const repo = new ConversationRepository(ctx.store)
+    const conv = repo.create(ctx.profileId, 'Mail sáng nay', null)
+    const other = repo.create(ctx.profileId, 'Hội thoại khác', null)
+
+    expect(repo.isInternalOnly(conv.id)).toBe(false)
+    repo.markInternalOnly(conv.id)
+    repo.markInternalOnly(conv.id)
+
+    expect(repo.isInternalOnly(conv.id)).toBe(true)
+    expect(repo.isInternalOnly(other.id)).toBe(false)
+    repo.setModel(conv.id, { modelId: 'model-b', provider: 'litellm' })
+    expect(repo.isInternalOnly(conv.id)).toBe(true)
+  })
+
+  it('CHECK chặn giá trị lạ ở tầng DB', () => {
+    ctx = makeTempStore()
+    const conv = new ConversationRepository(ctx.store).create(ctx.profileId, 'x', null)
+    expect(() =>
+      ctx!.store.handle
+        .prepare("UPDATE conversations SET data_scope = 'public' WHERE id = ?")
+        .run(conv.id),
+    ).toThrow()
+  })
+})

@@ -3,6 +3,7 @@ import { app, BrowserWindow, Menu, Notification, Tray, dialog, shell } from 'ele
 import { NEXA_EVENTS, NexaError, type McpStatusEvent, type NavigateView } from '@nexa/shared-types'
 import { FileSink, Logger, globalRedactor } from '@nexa/observability'
 import { ChatController } from './chat-controller.js'
+import { DESTRUCTIVE_CONFIRM_BUTTON, destructiveDialogOptions } from './destructive-confirm.js'
 import { CheckInNotifier, type NotificationHandle } from './check-in-notifier.js'
 import { registerIpc } from './ipc.js'
 import { isOpenableExternalUrl } from './external-links.js'
@@ -71,7 +72,19 @@ function start(): void {
   }
 
   const activeServices = services
-  chat = new ChatController(activeServices, () => mainWindow)
+  chat = new ChatController(
+    activeServices,
+    () => mainWindow,
+    async (preview) => {
+      const options = destructiveDialogOptions(preview)
+      const window = mainWindow
+      const result =
+        window === null || window.isDestroyed()
+          ? await dialog.showMessageBox(options)
+          : await dialog.showMessageBox(window, options)
+      return result.response === DESTRUCTIVE_CONFIRM_BUTTON
+    },
+  )
 
   registerIpc({
     services: activeServices,

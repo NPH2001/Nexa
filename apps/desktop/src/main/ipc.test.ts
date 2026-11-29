@@ -117,6 +117,7 @@ function registerHarness(
   readonly chatGptModels: ReturnType<typeof vi.fn>
   readonly chatGptLogin: ReturnType<typeof vi.fn>
   readonly chatGptLogout: ReturnType<typeof vi.fn>
+  readonly chatGptPurgeLocalData: ReturnType<typeof vi.fn>
   readonly chatGptResolveModel: ReturnType<typeof vi.fn>
   readonly agentGet: ReturnType<typeof vi.fn>
   readonly agentList: ReturnType<typeof vi.fn>
@@ -192,6 +193,7 @@ function registerHarness(
     planType: 'plus',
     rateLimit: null,
   }))
+  const chatGptPurgeLocalData = vi.fn(async () => undefined)
   const chatGptLogout = vi.fn(() => ({
     appServerAvailable: true,
     authenticated: false,
@@ -282,6 +284,7 @@ function registerHarness(
       models: chatGptModels,
       login: chatGptLogin,
       logout: chatGptLogout,
+      purgeLocalData: chatGptPurgeLocalData,
       resolveModel: chatGptResolveModel,
     },
     conversations: {
@@ -379,6 +382,7 @@ function registerHarness(
     chatGptModels,
     chatGptLogin,
     chatGptLogout,
+    chatGptPurgeLocalData,
     chatGptResolveModel,
     agentGet,
     agentList,
@@ -1509,6 +1513,24 @@ describe('registerIpc', () => {
     expect(h.purgeAllSecrets).toHaveBeenCalledOnce()
     expect(result).toMatchObject({ data: { purged: true } })
   })
+
+  /**
+   * Phản biện trục 3, S1: từ bản sửa F1, Codex sống trong `userData/codex-home` — `auth.json` giữ
+   * token ChatGPT, `logs_*.sqlite` giữ nguyên văn prompt. Purge phải dọn cả thư mục đó.
+   */
+  it.each([true, false])(
+    'purge dọn cả dữ liệu Codex; xoá luôn credential = %s',
+    async (alsoDeleteCredentials) => {
+      const h = registerHarness()
+
+      await h.handlers.get('data:purge')?.(
+        {},
+        { confirmPhrase: 'XOA TOAN BO DU LIEU', alsoDeleteCredentials },
+      )
+
+      expect(h.chatGptPurgeLocalData).toHaveBeenCalledWith(alsoDeleteCredentials)
+    },
+  )
 })
 
 describe('IPC — cam kết gắn hồ sơ (connect-today-commitments-and-cases)', () => {

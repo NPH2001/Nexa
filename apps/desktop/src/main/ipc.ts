@@ -1205,8 +1205,8 @@ function registerToolHandlers(ctx: IpcContext): HandlersOf<'tool'> {
   const { services, chat } = ctx
 
   return {
-    'tool:approve': (input) => {
-      chat.approve(input.operationId, input.payloadHash)
+    'tool:approve': async (input) => {
+      await chat.approve(input.operationId, input.payloadHash)
       return { ok: true }
     },
     'tool:cancel': (input) => {
@@ -1377,12 +1377,14 @@ function registerDataHandlers(ctx: IpcContext): HandlersOf<'data'> {
   const { services } = ctx
 
   return {
-    'data:purge': (input) => {
+    'data:purge': async (input) => {
       services.store.purgeProfile(services.profileId)
       services.search.clear()
       // Snapshot Redmine và đoạn dẫn trong RAM có thể mang tiêu đề cam kết/hồ sơ vừa bị purge.
       services.briefing.invalidate()
       if (input.alsoDeleteCredentials) services.security.purgeAllSecrets()
+      // Codex giữ prompt dạng rõ và token ChatGPT trong `codex-home` (phản biện trục 3, S1).
+      await services.chatgpt.purgeLocalData(input.alsoDeleteCredentials)
       services.logger.security(SECURITY_EVENTS.dataPurged, {
         includedCredentials: input.alsoDeleteCredentials,
       })

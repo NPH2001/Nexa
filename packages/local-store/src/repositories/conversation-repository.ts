@@ -153,6 +153,20 @@ export class ConversationRepository {
       .run(n(model?.modelId), n(model?.provider), this.store.nowIso(), id)
   }
 
+  /** Một chiều: không có method nào hạ nhãn về `standard` (migration v18). */
+  markInternalOnly(id: string): void {
+    this.store.handle
+      .prepare("UPDATE conversations SET data_scope = 'internal_only' WHERE id = ?")
+      .run(id)
+  }
+
+  isInternalOnly(id: string): boolean {
+    const row = this.store.handle
+      .prepare('SELECT data_scope FROM conversations WHERE id = ?')
+      .get(id)
+    return row !== undefined && row['data_scope'] === 'internal_only'
+  }
+
   /** `Conversation` không mang profileId ra ngoài, nên kiểm tra quyền sở hữu cần một truy vấn riêng. */
   isOwnedBy(id: string, profileId: string): boolean {
     const row = this.store.handle

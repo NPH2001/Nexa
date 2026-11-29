@@ -1,6 +1,14 @@
 import { z } from 'zod'
+import { ERROR_CODES, NexaError } from '@nexa/shared-types'
 import type { PreviewContext, ToolDefinition, ToolPreview } from '@nexa/shared-types'
-import { asRecord, summarizeGeneric, toJsonSchema, truncateField } from './shared.js'
+import {
+  asRecord,
+  parseJsonish,
+  pickPath,
+  summarizeGeneric,
+  toJsonSchema,
+  truncateField,
+} from './shared.js'
 import { summarizeConfluencePage } from './confluence-shared.js'
 
 /**
@@ -511,18 +519,7 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
       inputSchema: z.object({ page_id: z.string().min(1).max(64) }),
       jsonSchema: toJsonSchema({ page_id: { type: 'string' } }, ['page_id']),
       requiredFeature: 'confluenceWriteHigh',
-      buildPreview: (input, ctx) =>
-        previewSimpleAction({
-          toolName: 'confluence_delete_page',
-          ctx,
-          action: `Xoá vĩnh viễn trang ${(input as { page_id: string }).page_id}`,
-          fields: asRecord(input) ?? {},
-          changeLabel: (input as { page_id: string }).page_id,
-          after: 'đã xoá vĩnh viễn',
-          impactWarning: 'Không thể hoàn tác. Trang con (nếu có) cũng bị ảnh hưởng.',
-          reversible: false,
-          riskLevel: 'DESTRUCTIVE',
-        }),
+      buildPreview: (input, ctx) => previewDeletePage(input as { page_id: string }, ctx),
       summarizeResult: (raw) => summarizeGeneric(raw),
     },
     {
@@ -543,7 +540,9 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
           fields: asRecord(input) ?? {},
           changeLabel: (input as { attachment_id: string }).attachment_id,
           after: 'đã xoá vĩnh viễn',
-          impactWarning: 'Không thể hoàn tác. Mọi phiên bản của attachment này đều bị xoá.',
+          // Chưa có tool đọc attachment theo ID nên chưa hiện được tên file (phản biện trục 2, A1).
+          impactWarning:
+            'Không thể hoàn tác. Mọi phiên bản của attachment này đều bị xoá. Nexa KHÔNG đọc được tên file của ID này — chỉ xác nhận khi bạn chắc ID đúng.',
           reversible: false,
           riskLevel: 'DESTRUCTIVE',
         }),
@@ -710,6 +709,67 @@ async function previewSetPageRestrictions(
     reversible: true,
     riskLevel: 'WRITE_HIGH',
     beforeValuesMayBeStale: true,
+  }
+}
+
+/** Đọc tối đa ngần này trang con; đủ để nói "ít nhất N", không cần phân trang. */
+const CHILD_PAGE_PROBE_LIMIT = 50
+
+/**
+ * Xoá vĩnh viễn phải hiện TÊN trang, không chỉ ID (phản biện trục 2, A1). Không đọc được tiêu đề
+ * thì từ chối dựng preview. Số trang con là thông tin phụ: không đọc được thì nói thẳng như vậy.
+ */
+async function previewDeletePage(
+  input: { page_id: string },
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
+  let page: Record<string, unknown> | null = null
+  try {
+    page = parseJsonish(await ctx.readTool('confluence_get_page', { page_id: input.page_id }))
+  } catch {
+    page = null
+  }
+  const title =
+    page === null ? '' : pickPath(page, ['title'], ['metadata', 'title'], ['page', 'title'])
+  if (page === null || title === '') {
+    throw new NexaError(ERROR_CODES.TOOL_TARGET_UNVERIFIED, {
+      safeDetail: 'confluence_delete_page: could not read the page title',
+    })
+  }
+  const space = pickPath(page, ['space', 'key'], ['space'], ['metadata', 'space', 'key'])
+  const children = await countChildPages(input.page_id, ctx)
+
+  return {
+    toolName: 'confluence_delete_page',
+    targetSystem: 'confluence',
+    targetSystemUrl: ctx.targetSystemUrl,
+    action: `Xoá vĩnh viễn trang "${title}"`,
+    actingAccount: ctx.actingAccount,
+    payloadFields: [
+      { label: 'Trang', value: `${title} (ID ${input.page_id})` },
+      ...(space === '' ? [] : [{ label: 'Space', value: space }]),
+      { label: 'Trang con', value: children },
+    ],
+    changes: [{ field: title, before: title, after: 'đã xoá vĩnh viễn' }],
+    impactWarning: 'Không thể hoàn tác. Trang con (nếu có) cũng bị ảnh hưởng.',
+    reversible: false,
+    riskLevel: 'DESTRUCTIVE',
+  }
+}
+
+async function countChildPages(pageId: string, ctx: PreviewContext): Promise<string> {
+  try {
+    const raw = await ctx.readTool('confluence_get_page_children', {
+      parent_id: pageId,
+      limit: CHILD_PAGE_PROBE_LIMIT,
+    })
+    const record = parseJsonish(raw)
+    const list = Array.isArray(raw) ? raw : (record?.['results'] ?? record?.['children'])
+    if (!Array.isArray(list)) return 'không đọc được số trang con'
+    if (list.length >= CHILD_PAGE_PROBE_LIMIT) return `ít nhất ${String(CHILD_PAGE_PROBE_LIMIT)}`
+    return String(list.length)
+  } catch {
+    return 'không đọc được số trang con'
   }
 }
 

@@ -1,4 +1,5 @@
 import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { once } from 'node:events'
 import { createInterface, type Interface as ReadLineInterface } from 'node:readline'
 import {
   ERROR_CODES,
@@ -9,6 +10,7 @@ import {
   type ErrorCode,
 } from '@nexa/shared-types'
 import type { Logger } from '@nexa/observability'
+import { clearCodexData } from './codex-home.js'
 
 interface JsonRpcMessage {
   readonly id?: number | string
@@ -67,6 +69,41 @@ export interface ChatGptAccountServiceOptions {
   readonly loginTimeoutMs?: number
   readonly turnTimeoutMs?: number
   readonly chatCwd?: string
+  /**
+   * `CODEX_HOME` riêng của Nexa. Bắt buộc: dùng chung `~/.codex` thì app-server nạp MCP server,
+   * hook, plugin và `AGENTS.md` cá nhân của người dùng vào chat Nexa, và đăng xuất trong Nexa
+   * đăng xuất luôn Codex CLI.
+   */
+  readonly codexHome: string
+}
+
+/**
+ * Loại item không mang hành động. Mọi loại khác (lệnh, MCP, web, ảnh, sub-agent…) — kể cả loại
+ * Codex thêm ở phiên bản sau — làm lượt bị dừng: allowlist, không phải denylist.
+ */
+/** Đủ cho taskkill/SIGTERM; quá hạn thì vẫn dọn — tệ nhất là một file bị khoá, lần sau dọn tiếp. */
+const STOP_TIMEOUT_MS = 3_000
+
+const TEXT_ONLY_ITEM_TYPES: ReadonlySet<string> = new Set([
+  'userMessage',
+  'agentMessage',
+  'reasoning',
+  'plan',
+  'contextCompaction',
+])
+
+/**
+ * Lệnh khởi động app-server. Chỉ tắt hai tool chạy lệnh: app-server từ chối khởi động khi gặp
+ * tên feature lạ, nên danh sách giữ ở những tên cốt lõi; phần còn lại do `TEXT_ONLY_ITEM_TYPES`.
+ */
+export function appServerCommand(
+  codexHome: string,
+  baseEnv: NodeJS.ProcessEnv,
+): { readonly args: readonly string[]; readonly env: NodeJS.ProcessEnv } {
+  return {
+    args: ['app-server', '--disable', 'shell_tool', '--disable', 'unified_exec'],
+    env: { ...baseEnv, CODEX_HOME: codexHome },
+  }
 }
 
 const EMPTY_STATUS: ChatGptAccountStatus = {
@@ -96,8 +133,9 @@ const MAX_HISTORY_CHARS = 120_000
 /**
  * Biên tích hợp duy nhất với `codex app-server`.
  *
- * Codex sở hữu OAuth, token persistence và refresh. Lớp này chỉ nói JSON-RPC qua stdio, lọc
- * dữ liệu trả về và mở URL đăng nhập đã qua allowlist bằng trình duyệt hệ thống.
+ * Codex sở hữu OAuth, token persistence và refresh — trong `CODEX_HOME` riêng của Nexa. Lớp này
+ * chỉ nói JSON-RPC qua stdio, lọc dữ liệu trả về và mở URL đăng nhập đã qua allowlist bằng trình
+ * duyệt hệ thống.
  */
 export class ChatGptAccountService {
   private readonly log: Logger
@@ -116,10 +154,12 @@ export class ChatGptAccountService {
 
   constructor(private readonly opts: ChatGptAccountServiceOptions) {
     this.log = opts.logger.child({ module: 'chatgpt-account-service' })
+    const command = appServerCommand(opts.codexHome, process.env)
     this.spawnAppServer =
       opts.spawnAppServer ??
       (() =>
-        spawn('codex', ['app-server'], {
+        spawn('codex', [...command.args], {
+          env: command.env,
           stdio: ['pipe', 'pipe', 'pipe'],
           windowsHide: true,
           // Trên Windows `codex` cài bằng npm là `codex.cmd`; `spawn` không qua shell chỉ tìm
@@ -305,13 +345,48 @@ export class ChatGptAccountService {
     return status
   }
 
+  /**
+   * Dừng app-server rồi dọn dữ liệu phiên của Codex (giữ đăng nhập). Lỗi dọn chỉ được log: đây là
+   * đường thoát app, và lần khởi động sau sẽ dọn lại trước khi spawn.
+   */
   async dispose(): Promise<void> {
+    await this.stop()
+    try {
+      clearCodexData(this.opts.codexHome, { keepAuth: true })
+    } catch (error) {
+      this.log.warn('codex-home-clear-failed', { errorCode: NexaError.wrap(error).code })
+    }
+  }
+
+  /**
+   * "Xoá toàn bộ dữ liệu cục bộ" (§11.1; phản biện trục 3, S1). Kèm credential ⇒ xoá cả
+   * `auth.json`, tức đăng xuất ChatGPT. Ở đây lỗi xoá được ném ra: người dùng phải biết token
+   * còn trên máy, không được tưởng là đã xoá.
+   */
+  async purgeLocalData(includeCredentials: boolean): Promise<void> {
+    await this.stop()
+    clearCodexData(this.opts.codexHome, { keepAuth: !includeCredentials })
+    this.log.info('codex-home-purged', { includedCredentials: includeCredentials })
+  }
+
+  /** Dừng tiến trình và chờ nó thoát hẳn: SQLite đang mở với WAL sẽ ghi lại file vừa xoá. */
+  private async stop(): Promise<void> {
     this.failAll(new NexaError(ERROR_CODES.CHATGPT_APP_SERVER_UNAVAILABLE))
     this.lines?.close()
     this.lines = null
     const child = this.child
     this.child = null
-    if (child !== null && child.exitCode === null && child.signalCode === null) killTree(child)
+    if (child === null || child.exitCode !== null || child.signalCode !== null) return
+    const exited = once(child, 'exit').catch(() => undefined)
+    killTree(child)
+    let timer: NodeJS.Timeout | undefined
+    await Promise.race([
+      exited,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, STOP_TIMEOUT_MS)
+      }),
+    ])
+    clearTimeout(timer)
   }
 
   private async ensureStarted(): Promise<void> {
@@ -327,6 +402,12 @@ export class ChatGptAccountService {
   }
 
   private async start(): Promise<void> {
+    // Tàn dư của phiên trước (app bị kill, crash) — dọn trước khi Codex mở lại các file đó.
+    try {
+      clearCodexData(this.opts.codexHome, { keepAuth: true })
+    } catch (error) {
+      this.log.warn('codex-home-clear-failed', { errorCode: NexaError.wrap(error).code })
+    }
     let child: ChildProcessWithoutNullStreams
     try {
       child = this.spawnAppServer()
@@ -469,6 +550,14 @@ export class ChatGptAccountService {
       return
     }
 
+    if (method === 'item/started' || method === 'item/completed') {
+      const itemType = boundedString(asRecord(params['item'])['type'], 64)
+      if (itemType === null || !TEXT_ONLY_ITEM_TYPES.has(itemType)) {
+        this.blockTurn(active, notificationTurnId, itemType)
+        return
+      }
+    }
+
     if (method === 'item/agentMessage/delta') {
       const itemId = boundedString(params['itemId'], 200)
       const delta = boundedStringAllowEmpty(params['delta'], 200_000)
@@ -558,6 +647,31 @@ export class ChatGptAccountService {
     clearTimeout(active.timer)
     this.activeTurns.delete(threadId)
     active.resolve()
+  }
+
+  /**
+   * Item không phải văn bản là Codex đã bắt đầu một hành động (lệnh, MCP, web, ảnh…). Sandbox và
+   * approval không chặn được hành động chỉ-đọc (phản biện trục 1, F1), nên dừng lượt ngay, trước
+   * khi kết quả hành động kịp quay lại model.
+   */
+  private blockTurn(
+    active: ActiveTurn,
+    notificationTurnId: string | null,
+    itemType: string | null,
+  ) {
+    this.log.warn('chatgpt-turn-blocked-item', { itemType: itemType ?? 'unknown' })
+    const turnId = active.turnId ?? notificationTurnId
+    if (turnId !== null) {
+      void this.request('turn/interrupt', { threadId: active.threadId, turnId }).catch(
+        () => undefined,
+      )
+    }
+    this.rejectTurn(
+      active.threadId,
+      new NexaError(ERROR_CODES.CHATGPT_TURN_FAILED, {
+        safeDetail: `app-server started a non-text item (${itemType ?? 'unknown'})`,
+      }),
+    )
   }
 
   private rejectTurn(threadId: string, error: Error): void {

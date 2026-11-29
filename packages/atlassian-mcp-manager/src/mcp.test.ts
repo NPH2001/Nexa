@@ -8,6 +8,7 @@ import {
   SECRET_ENV_KEYS,
 } from './index.js'
 import { DEFAULT_ATLASSIAN_MCP_SPEC } from './server-spec.js'
+import { buildToolRegistry } from './tool-registry.js'
 import { MAX_RESULT_CHARS_FOR_MODEL, summarizeGeneric } from './tool-registry/shared.js'
 import { testLogger } from '../../../tests/support/factories.js'
 
@@ -489,5 +490,95 @@ describe('uncertain lookup (§16, OPEN-QUESTIONS B9)', () => {
     // Trả rỗng + inconclusive=false sẽ khiến nơi gọi cho phép retry và tạo issue trùng.
     expect(lookup.inconclusive).toBe(true)
     expect(lookup.matches).toHaveLength(0)
+  })
+})
+
+/**
+ * Phản biện trục 2, A1: ba tool DESTRUCTIVE (bật mặc định từ G1) từng chỉ hiện ID thô — "Xoá vĩnh
+ * viễn trang 123456789". Preview giờ đọc đối tượng và hiện tên; không đọc được thì không cho xoá.
+ */
+describe('preview xoá vĩnh viễn (A1)', () => {
+  function destructive(tool: string) {
+    // Lấy thẳng từ registry: mock MCP server không công bố tool xoá.
+    return buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL }).find(
+      (d) => d.name === tool,
+    )!
+  }
+
+  function ctxWith(reads: Record<string, unknown>) {
+    return {
+      actingAccount: 'nguyen.van.a',
+      targetSystemUrl: JIRA_URL,
+      readTool: (name: string) =>
+        name in reads ? Promise.resolve(reads[name]) : Promise.reject(new Error('unreadable')),
+    }
+  }
+
+  it.each([
+    [
+      'jira_delete_issue',
+      { issue_key: 'PRJ-9' },
+      'jira_get_issue',
+      { summary: 'Hợp đồng khung 2027' },
+    ],
+    [
+      'confluence_delete_page',
+      { page_id: '123456789' },
+      'confluence_get_page',
+      { title: 'Quy trình phê duyệt hạn mức' },
+    ],
+    [
+      'confluence_delete_page',
+      { page_id: '1' },
+      'confluence_get_page',
+      { metadata: { title: 'Trang lồng kiểu mcp-atlassian' } },
+    ],
+  ] as const)('%s hiện tên đối tượng sắp bị xoá', async (tool, input, readName, record) => {
+    const name = JSON.stringify(record).match(/"(?:summary|title)":"([^"]+)"/)?.[1] ?? '?'
+
+    const preview = await destructive(tool).buildPreview!(
+      input as never,
+      ctxWith({ [readName]: record }),
+    )
+
+    expect(preview.action).toContain(name)
+    expect(preview.riskLevel).toBe('DESTRUCTIVE')
+    expect(preview.reversible).toBe(false)
+  })
+
+  it.each([
+    ['jira_delete_issue', { issue_key: 'PRJ-9' }, {}],
+    ['jira_delete_issue', { issue_key: 'PRJ-9' }, { jira_get_issue: { key: 'PRJ-9' } }],
+    ['confluence_delete_page', { page_id: '1' }, {}],
+    ['confluence_delete_page', { page_id: '1' }, { confluence_get_page: 'không phải JSON' }],
+  ] as const)('%s từ chối khi không đọc được tên (%j)', async (tool, input, reads) => {
+    await expect(
+      destructive(tool).buildPreview!(input as never, ctxWith(reads)),
+    ).rejects.toMatchObject({ code: ERROR_CODES.TOOL_TARGET_UNVERIFIED })
+  })
+
+  it.each([
+    [{ results: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }, '3'],
+    [{ results: Array.from({ length: 50 }, (_, i) => ({ id: String(i) })) }, 'ít nhất 50'],
+    [undefined, 'không đọc được số trang con'],
+  ])('xoá trang nói rõ số trang con: %j → %s', async (children, expected) => {
+    const reads: Record<string, unknown> = { confluence_get_page: { title: 'Cha' } }
+    if (children !== undefined) reads['confluence_get_page_children'] = children
+
+    const preview = await destructive('confluence_delete_page').buildPreview!(
+      { page_id: '1' } as never,
+      ctxWith(reads),
+    )
+
+    expect(preview.payloadFields).toContainEqual({ label: 'Trang con', value: expected })
+  })
+
+  it('xoá attachment nói thẳng là Nexa chưa đọc được tên file', async () => {
+    const preview = await destructive('confluence_delete_attachment').buildPreview!(
+      { attachment_id: 'att1' } as never,
+      ctxWith({}),
+    )
+
+    expect(preview.impactWarning).toContain('KHÔNG đọc được tên file')
   })
 })

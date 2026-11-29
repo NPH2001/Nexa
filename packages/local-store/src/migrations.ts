@@ -1045,7 +1045,24 @@ export const MIGRATIONS: readonly Migration[] = [
       DROP TABLE IF EXISTS startup_tasks;
     `,
   },
-
+  {
+    version: 18,
+    name: 'conversation-data-scope',
+    /**
+     * Nhãn phạm vi dữ liệu của hội thoại (phản biện trục 1, F2). D9 chặn GỌI tool Outlook/Teams/SDP
+     * với provider ngoài, nhưng nội dung model nội bộ đã đọc vẫn nằm trong lịch sử. Nhãn một chiều,
+     * cùng lập trường với `commitments.data_scope`: đã chạm hệ thống chỉ-nội-bộ thì không hạ lại.
+     * Dữ liệu cũ là `standard` — không suy ngược được lượt nào đã chạm.
+     */
+    up: `
+      ALTER TABLE conversations
+        ADD COLUMN data_scope TEXT NOT NULL DEFAULT 'standard'
+          CHECK (data_scope IN ('standard','internal_only'));
+    `,
+    down: `
+      ALTER TABLE conversations DROP COLUMN data_scope;
+    `,
+  },
 ]
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

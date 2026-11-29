@@ -57,6 +57,8 @@ import { clampPreset, selectPresetForHistory } from './tool-preset-selector.js'
 interface CallableTarget {
   readonly name: string
   readonly riskLevel: RiskLevel
+  /** Chỉ tool MCP/REST có; tool cục bộ thì không. */
+  readonly targetSystem?: McpTargetSystem
   /** Payload ĐÃ validate — cũng chính là thứ được băm vào `payload_hash`. */
   readonly payload: Record<string, unknown>
   buildPreview(): Promise<ToolPreview>
@@ -86,6 +88,8 @@ export interface ToolCallSink {
   begin(info: {
     toolName: string
     riskLevel: RiskLevel
+    /** Host dùng để gắn nhãn phạm vi dữ liệu cho hội thoại (`INTERNAL_ONLY_TARGET_SYSTEMS`). */
+    targetSystem?: McpTargetSystem
     approvalStatus: ApprovalStatus
     operationStatus: OperationStatus
     preview?: ToolPreview
@@ -661,6 +665,7 @@ export class AgentRuntime {
     return {
       name: definition.name,
       riskLevel: definition.riskLevel,
+      targetSystem: definition.targetSystem,
       payload,
       buildPreview: () => this.buildPreview(definition, payload),
       execute: async () => (await mcp.callTool(definition.name, payload)).summary,
@@ -713,6 +718,7 @@ export class AgentRuntime {
     const recordId = input.toolCalls.begin({
       toolName: definition.name,
       riskLevel: definition.riskLevel,
+      ...(definition.targetSystem !== undefined ? { targetSystem: definition.targetSystem } : {}),
       approvalStatus: 'not_required',
       operationStatus: 'running',
     })
@@ -823,6 +829,7 @@ export class AgentRuntime {
     const recordId = input.toolCalls.begin({
       toolName: definition.name,
       riskLevel: definition.riskLevel,
+      ...(definition.targetSystem !== undefined ? { targetSystem: definition.targetSystem } : {}),
       approvalStatus: 'pending',
       operationStatus: 'pending',
       preview,

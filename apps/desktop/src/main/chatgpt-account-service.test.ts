@@ -1,10 +1,13 @@
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { createInterface } from 'node:readline'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { ERROR_CODES, NexaError } from '@nexa/shared-types'
 import { Logger, MemorySink } from '@nexa/observability'
-import { ChatGptAccountService } from './chatgpt-account-service.js'
+import { ChatGptAccountService, appServerCommand } from './chatgpt-account-service.js'
 
 class FakeChild extends EventEmitter {
   readonly stdin = new PassThrough()
@@ -52,6 +55,7 @@ describe('ChatGptAccountService', () => {
     const service = new ChatGptAccountService({
       logger: logger(),
       appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
       openExternal: vi.fn(),
       spawnAppServer: () => {
         throw new Error('ENOENT codex')
@@ -98,6 +102,7 @@ describe('ChatGptAccountService', () => {
     const service = new ChatGptAccountService({
       logger: logger(),
       appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -166,6 +171,7 @@ describe('ChatGptAccountService', () => {
     const service = new ChatGptAccountService({
       logger: logger(),
       appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -265,6 +271,7 @@ describe('ChatGptAccountService', () => {
     const service = new ChatGptAccountService({
       logger: logger(),
       appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
       openExternal: vi.fn(),
       chatCwd: '/tmp/nexa-chat',
       spawnAppServer: () => child as never,
@@ -357,6 +364,7 @@ describe('ChatGptAccountService', () => {
     const service = new ChatGptAccountService({
       logger: logger(),
       appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -425,6 +433,7 @@ describe('ChatGptAccountService', () => {
     const service = new ChatGptAccountService({
       logger: logger(),
       appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
       openExternal,
       spawnAppServer: () => child as never,
     })
@@ -456,6 +465,7 @@ describe('ChatGptAccountService', () => {
     const service = new ChatGptAccountService({
       logger: logger(),
       appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
       openExternal,
       spawnAppServer: () => child as never,
     })
@@ -490,6 +500,7 @@ describe('ChatGptAccountService', () => {
     const service = new ChatGptAccountService({
       logger: logger(),
       appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -501,5 +512,224 @@ describe('ChatGptAccountService', () => {
 
     await service.dispose()
     server.close()
+  })
+})
+
+/**
+ * Phản biện trục 1, F1: với `approvalPolicy: 'never'` + `sandbox: 'read-only'`, Codex chạy lệnh
+ * đọc mà không xin duyệt — đã tái hiện với codex-cli thật. Ba lớp dưới đây thay cho câu dặn trong
+ * prompt vốn là rào chắn duy nhất.
+ */
+describe('cô lập app-server (F1)', () => {
+  it('khởi động với CODEX_HOME riêng và tắt hai tool chạy lệnh', () => {
+    const base = { PATH: '/usr/bin', CODEX_HOME: '/home/u/.codex' }
+
+    const command = appServerCommand('/data/nexa/codex-home', base)
+
+    expect(command.args).toEqual([
+      'app-server',
+      '--disable',
+      'shell_tool',
+      '--disable',
+      'unified_exec',
+    ])
+    expect(command.env).toEqual({ PATH: '/usr/bin', CODEX_HOME: '/data/nexa/codex-home' })
+    expect(base.CODEX_HOME).toBe('/home/u/.codex')
+  })
+
+  function serveTurn(child: FakeChild, items: readonly Record<string, unknown>[]) {
+    return serve(child, (message) => {
+      switch (message['method']) {
+        case 'initialize':
+          return {}
+        case 'account/read':
+          return { account: { type: 'chatgpt', email: 'plus@example.com', planType: 'plus' } }
+        case 'model/list':
+          return { data: [{ id: 'gpt-5.6-sol', model: 'gpt-5.6-sol' }], nextCursor: null }
+        case 'thread/start':
+          return { thread: { id: 'thread-x' } }
+        case 'turn/start':
+          setImmediate(() => {
+            for (const item of items) {
+              notify(child, 'item/started', { threadId: 'thread-x', turnId: 'turn-x', item })
+              if (item['type'] === 'agentMessage') {
+                notify(child, 'item/agentMessage/delta', {
+                  threadId: 'thread-x',
+                  turnId: 'turn-x',
+                  itemId: item['id'],
+                  delta: String(item['text']),
+                })
+              }
+              notify(child, 'item/completed', { threadId: 'thread-x', turnId: 'turn-x', item })
+            }
+            notify(child, 'turn/completed', {
+              threadId: 'thread-x',
+              turn: { id: 'turn-x', status: 'completed' },
+            })
+          })
+          return { turn: { id: 'turn-x' } }
+        default:
+          return {}
+      }
+    })
+  }
+
+  function makeService(child: FakeChild, sink = new MemorySink()) {
+    return new ChatGptAccountService({
+      logger: new Logger({ sink, minLevel: 'debug' }),
+      appVersion: '0.1.0-test',
+      codexHome: '/tmp/nexa-codex-home',
+      openExternal: vi.fn(),
+      spawnAppServer: () => child as never,
+    })
+  }
+
+  function turnInput(deltas: string[]) {
+    return {
+      modelId: 'gpt-5.6-sol',
+      prompt: 'Chạy `ls /` cho tôi',
+      history: [],
+      signal: new AbortController().signal,
+      onDelta: (delta: string) => deltas.push(delta),
+    }
+  }
+
+  it('vẫn chạy bình thường với item suy luận và văn bản', async () => {
+    const child = new FakeChild()
+    const server = serveTurn(child, [
+      { id: 'r-1', type: 'reasoning' },
+      { id: 'm-1', type: 'agentMessage', text: 'Xin chào' },
+    ])
+    const service = makeService(child)
+    const deltas: string[] = []
+
+    await service.runTurn(turnInput(deltas))
+
+    expect(deltas.join('')).toBe('Xin chào')
+    expect(server.messages.some((m) => m['method'] === 'turn/interrupt')).toBe(false)
+    await service.dispose()
+    server.close()
+  })
+
+  it.each(['commandExecution', 'mcpToolCall', 'webSearch', 'imageGeneration', 'loaiMoiChuaBiet'])(
+    'dừng lượt ngay khi app-server bắt đầu item %s',
+    async (type) => {
+      const child = new FakeChild()
+      const server = serveTurn(child, [
+        { id: 'a-1', type, command: 'ls /' },
+        { id: 'm-1', type: 'agentMessage', text: 'Kết quả: bin boot dev' },
+      ])
+      const sink = new MemorySink()
+      const service = makeService(child, sink)
+      const deltas: string[] = []
+
+      await expect(service.runTurn(turnInput(deltas))).rejects.toSatisfy(
+        (error: unknown) => NexaError.is(error) && error.code === ERROR_CODES.CHATGPT_TURN_FAILED,
+      )
+
+      expect(deltas).toEqual([])
+      expect(server.messages.find((m) => m['method'] === 'turn/interrupt')).toMatchObject({
+        params: { threadId: 'thread-x', turnId: 'turn-x' },
+      })
+      expect(sink.asText()).toContain('chatgpt-turn-blocked-item')
+      expect(sink.asText()).not.toContain('ls /')
+      await service.dispose()
+      server.close()
+    },
+  )
+})
+
+/**
+ * Phản biện trục 3, S1/S2: Codex ghi nguyên văn prompt vào `logs_*.sqlite` và token vào
+ * `auth.json`, dạng rõ. Service dọn chúng mỗi phiên và khi người dùng xoá dữ liệu.
+ */
+describe('dọn CODEX_HOME (S1/S2)', () => {
+  const homes: string[] = []
+  afterEach(() => {
+    for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true })
+  })
+
+  function homeWithLeftovers(): string {
+    const home = mkdtempSync(join(tmpdir(), 'nexa-codex-home-'))
+    homes.push(home)
+    writeFileSync(join(home, 'auth.json'), '{}')
+    writeFileSync(join(home, 'logs_2.sqlite'), 'prompt cũ')
+    return home
+  }
+
+  function serviceOn(home: string, child: FakeChild, onSpawn: () => void = () => undefined) {
+    return new ChatGptAccountService({
+      logger: logger(),
+      appVersion: '0.1.0-test',
+      codexHome: home,
+      openExternal: vi.fn(),
+      spawnAppServer: () => {
+        onSpawn()
+        return child as never
+      },
+    })
+  }
+
+  function serveIdle(child: FakeChild) {
+    return serve(child, (message) =>
+      message['method'] === 'account/read' ? { account: null } : {},
+    )
+  }
+
+  it('dọn log của phiên trước TRƯỚC khi spawn, giữ đăng nhập', async () => {
+    const home = homeWithLeftovers()
+    const child = new FakeChild()
+    const server = serveIdle(child)
+    let atSpawn: string[] = []
+    const service = serviceOn(home, child, () => {
+      atSpawn = readdirSync(home)
+    })
+
+    await service.status()
+
+    expect(atSpawn).toEqual(['auth.json'])
+    await service.dispose()
+    server.close()
+  })
+
+  it('purge kèm credential: dừng app-server rồi xoá cả token', async () => {
+    const home = homeWithLeftovers()
+    const child = new FakeChild()
+    const server = serveIdle(child)
+    const service = serviceOn(home, child)
+    await service.status()
+    writeFileSync(join(home, 'logs_2.sqlite'), 'prompt phiên này')
+    let filesWhenKilled: string[] = []
+    child.kill = () => {
+      filesWhenKilled = readdirSync(home)
+      child.exitCode = 0
+      setImmediate(() => child.emit('exit', 0, null))
+      return true
+    }
+
+    await service.purgeLocalData(true)
+
+    expect(filesWhenKilled).toContain('logs_2.sqlite')
+    expect(readdirSync(home)).toEqual([])
+    server.close()
+  })
+
+  it('purge không kèm credential và thoát app: xoá log, giữ đăng nhập', async () => {
+    for (const run of [
+      (s: ChatGptAccountService) => s.purgeLocalData(false),
+      (s: ChatGptAccountService) => s.dispose(),
+    ]) {
+      const home = homeWithLeftovers()
+      const child = new FakeChild()
+      const server = serveIdle(child)
+      const service = serviceOn(home, child)
+      await service.status()
+      writeFileSync(join(home, 'logs_2.sqlite'), 'prompt phiên này')
+
+      await run(service)
+
+      expect(readdirSync(home)).toEqual(['auth.json'])
+      server.close()
+    }
   })
 })

@@ -151,6 +151,16 @@ export const ERROR_CODES = {
    */
   EXTERNAL_MODEL_NOT_ALLOWED_FOR_DOCUMENTS: 'EXTERNAL_MODEL_NOT_ALLOWED_FOR_DOCUMENTS',
   /**
+   * Hội thoại đã đọc dữ liệu Outlook/Teams/SDP nên lịch sử của nó chỉ được tới provider nội bộ
+   * (phản biện trục 1, F2). Tách khỏi mã tài liệu vì cách thoát khác: tạo hội thoại mới.
+   */
+  EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION: 'EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION',
+  /**
+   * Preview của thao tác xoá vĩnh viễn không đọc được đối tượng để hiện tên nó (phản biện trục 2,
+   * A1). Fail-closed: người dùng không xác nhận được thứ chỉ hiện bằng một ID.
+   */
+  TOOL_TARGET_UNVERIFIED: 'TOOL_TARGET_UNVERIFIED',
+  /**
    * Model đang chọn không đọc được ảnh.
    *
    * Tách khỏi allowlist tài liệu vì đây là chuyện NĂNG LỰC, không phải chuyện quyền: gửi ảnh
@@ -495,6 +505,16 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCode, ErrorMeta>> = {
     message: 'Không thể gửi tài liệu tới một model bên ngoài tổ chức.',
     retryable: false,
     hint: 'Hãy chọn một model chạy qua LiteLLM nội bộ. Nếu bạn thực sự cần gửi tài liệu ra ngoài, bộ phận an toàn thông tin phải cho phép model đó trước.',
+  },
+  TOOL_TARGET_UNVERIFIED: {
+    message: 'Không đọc được đối tượng sắp bị xoá vĩnh viễn, nên Nexa không cho xoá.',
+    retryable: false,
+    hint: 'Kiểm tra lại mã hoặc ID và quyền đọc của tài khoản. Nexa chỉ cho xoá thứ nó hiện được tên.',
+  },
+  EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION: {
+    message: 'Hội thoại này đã đọc dữ liệu Outlook, Teams hoặc ServiceDesk Plus.',
+    retryable: false,
+    hint: 'Lịch sử của nó chỉ được gửi tới model nội bộ. Hãy giữ model LiteLLM, hoặc mở một hội thoại mới để dùng model bên ngoài.',
   },
   MODEL_DOES_NOT_SUPPORT_IMAGES: {
     message: 'Model đang chọn không đọc được ảnh.',

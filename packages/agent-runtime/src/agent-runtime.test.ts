@@ -37,6 +37,7 @@ interface RecordedToolCall {
   id: string
   toolName: string
   riskLevel: RiskLevel
+  targetSystem?: string
   approvalStatus: ApprovalStatus
   operationStatus: OperationStatus
   preview?: ToolPreview
@@ -459,6 +460,28 @@ describe('AgentRuntime — vòng lặp tool', () => {
     expect(h.confirmations).toHaveLength(0)
     expect(result.text).toContain('In Progress')
     expect(h.sink.byTool('jira_get_issue')[0]?.approvalStatus).toBe('not_required')
+  })
+
+  it('báo hệ thống đích của tool cho host, ở cả đường READ lẫn WRITE (F2)', async () => {
+    const h = await makeHarness({
+      script: [
+        { toolCalls: [{ name: 'jira_get_issue', args: { issue_key: 'PRJ-1' } }] },
+        {
+          toolCalls: [
+            {
+              name: 'jira_create_issue',
+              args: { project_key: 'PRJ', summary: 'Sửa lỗi', issue_type: 'Bug' },
+            },
+          ],
+        },
+        { text: 'Xong.' },
+      ],
+    })
+
+    await h.run()
+
+    expect(h.sink.byTool('jira_get_issue')[0]?.targetSystem).toBe('jira')
+    expect(h.sink.byTool('jira_create_issue')[0]?.targetSystem).toBe('jira')
   })
 
   it('chặn tool write thứ hai trong cùng một lượt', async () => {
