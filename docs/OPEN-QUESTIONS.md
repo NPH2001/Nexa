@@ -668,6 +668,11 @@ Nếu mạng nội bộ chặn ra ngoài trừ qua proxy thì kết nối này s
 
 ### G1. 🔴 Bật mặc định mọi feature flag Jira/Confluence write + mở khoá tool DESTRUCTIVE
 
+> **Xác nhận lại 2026-11-29 — giữ nguyên.** Phản biện trục 7 (P1,
+> `docs/security/review-axis-7-scope-process.md`) đưa lại G1 kèm bằng chứng mới: hộp thoại xác nhận
+> mà G1 dựa vào từng ẩn trường ở 12 tool ghi (T1), chỉ hiện ID thô khi xoá (A1), và renderer tự
+> duyệt được (A3) — cả ba đã sửa trước khi hỏi. Chủ sở hữu sản phẩm chọn giữ G1, không đổi code.
+
 **Yêu cầu:** chủ sở hữu sản phẩm yêu cầu "full quyền sử dụng 98 tool" của gateway MCP Atlassian,
 ngày 2026-08-22. Đã hỏi rõ phạm vi trước khi làm — người yêu cầu chọn phương án rộng nhất: đổi
 mặc định trong code (không chỉ hướng dẫn bật tay trong Settings) VÀ mở luôn tool mức DESTRUCTIVE.

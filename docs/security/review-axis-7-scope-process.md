@@ -3,19 +3,19 @@
 - Ngày: 2026-11-29 · Nhánh: `feat/connect-m365-sdp` (sau commit `0294dbe`)
 - Phạm vi: phạm vi đang có so với phạm vi MVP (`design-doc-v1.1.md` §2), mặc định khi xuất xưởng,
   và quy trình đưa thay đổi vào repo. Đây là trục cuối; nó nhìn lại sáu trục trước.
-- Trạng thái: **chưa sửa gì.** Các phát hiện ở đây cần quyết định của người làm sản phẩm, không
-  phải bản vá.
+- Trạng thái: **chưa sửa gì.** P1 là rủi ro đã được chấp nhận — G1 được xác nhận giữ nguyên ngày
+  2026-11-29 sau phản biện. P2–P4 cần quyết định của người làm sản phẩm, không phải bản vá.
 
 ## Tóm tắt
 
 | #   | Mức | Phát hiện                                                                                               |
 | --- | --- | ------------------------------------------------------------------------------------------------------- |
-| P1  | 🔴  | Mặc định bật mọi tool ghi — kể cả hai tool xoá vĩnh viễn — và cho phép OpenAI trực tiếp                 |
+| P1  | ⚪  | Mặc định bật mọi tool ghi — kể cả hai tool xoá vĩnh viễn — và cho phép OpenAI trực tiếp                 |
 | P2  | 🟠  | Phạm vi đã vượt xa MVP trong khi chưa tích hợp nào chạy với hệ thống thật; rủi ro tập trung ở phần vượt |
 | P3  | 🟠  | Tích hợp ChatGPT/Codex vào repo không qua openspec hay ADR — và là vùng có nhiều phát hiện nhất         |
 | P4  | 🟡  | Đơn vị review quá lớn: một commit 206 file, nhánh hiện tại 332 file so với `main`                       |
 
-## P1 🔴 Mặc định là bề mặt lớn nhất
+## P1 ⚪ Mặc định là bề mặt lớn nhất — rủi ro đã chấp nhận (G1)
 
 `featureFlagsSchema.parse({})` — thứ mọi máy nhận khi không có `policy.json` hoặc người dùng chưa
 đổi gì — bật:
@@ -36,6 +36,16 @@
 - `it-deployment.md` khuyên IT ép tắt `confluenceWrite`, `jiraUpdate` qua `forcedFeatures` — tức an
   toàn phụ thuộc vào việc IT nhớ viết đúng file đó.
 
+**Đây là quyết định có chủ ý, không phải sơ suất.** `OPEN-QUESTIONS.md` G1: ngày 2026-08-22 chủ sở
+hữu sản phẩm yêu cầu "full quyền sử dụng 98 tool", được hỏi rõ phạm vi, và chọn phương án rộng
+nhất — đổi mặc định trong code **và** mở khoá tool DESTRUCTIVE. G1 tự ghi rằng điều này trái §22.3
+và §10.1. (Bản đầu của báo cáo này viết P1 như một thiếu sót; đã sửa.)
+
+Điều phản biện này thêm vào là **bằng chứng mới từ sau quyết định G1**: hộp thoại xác nhận — lớp
+bảo vệ duy nhất mà G1 dựa vào ("mọi lời gọi ghi vẫn phải qua preview và xác nhận") — đã ẩn trường
+ở 12 tool ghi (T1), từng chỉ hiện ID thô khi xoá (A1), và renderer từng tự duyệt được (A3). Các lỗi
+đó đã sửa, nhưng chúng cho thấy giả định của G1 chưa được kiểm khi G1 được quyết.
+
 Trục 2 (A6) đã ghi nhận một nửa chuyện này — mặc định không nhất quán giữa gửi mail và xoá
 Jira/Confluence. P1 là bức tranh đầy đủ: không chỉ không nhất quán, mà mặc định là bề mặt lớn nhất.
 
@@ -43,7 +53,9 @@ Một `policy.json` bị quên, sai đường dẫn hay thiếu một khoá cho 
 phải hẹp nhất. (File có mà sai schema thì ngược lại — Nexa tắt OpenAI; chiều fail-safe chỉ có ở
 nhánh đó.)
 
-**Đề xuất (cần quyết định):** đảo mặc định — bật đúng tập MVP (`jiraRead`, `jiraSearch`,
+**Kết luận 2026-11-29:** đã đưa bằng chứng trên cho chủ sở hữu sản phẩm; **G1 được giữ nguyên**.
+Không đổi code. Phương án đã cân nhắc và không chọn, ghi lại để lần xem xét sau khỏi phải dựng lại:
+đảo mặc định — bật đúng tập MVP (`jiraRead`, `jiraSearch`,
 `confluenceRead`, `confluenceSearch`, `jiraCreate`), tắt mọi nhóm ghi khác và mọi tool
 `DESTRUCTIVE`; `allowDirectOpenAi` mặc định `false`. Tổ chức muốn rộng hơn thì bật qua
 `policy.json` — mở rộng là hành động có chủ ý, thu hẹp không còn phụ thuộc vào trí nhớ. Kèm một
