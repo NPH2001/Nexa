@@ -35,6 +35,7 @@ import type {
 import type { ProcessedDocument } from '@nexa/document-processor'
 import {
   buildContext,
+  fenceToolData,
   toolResultMessage,
   type BaKnowledgeContextItem,
   type CommitmentContextItem,
@@ -1159,14 +1160,15 @@ export function selectMemoryForProvider(
 }
 
 function formatToolResultForModel(summary: ToolResultSummary): string {
-  if (summary.incomplete !== true) return summary.forModel
+  const data = fenceToolData(summary.forModel)
+  if (summary.incomplete !== true) return data
 
   return [
     '[KẾT QUẢ CÔNG CỤ CHƯA ĐẦY ĐỦ]',
     summary.completenessNote ?? 'Một phần kết quả chưa được đưa vào ngữ cảnh.',
     'Không được trình bày dữ liệu bên dưới như kết quả đầy đủ. Nếu câu hỏi cần phần còn thiếu, hãy gọi công cụ với phạm vi hẹp hơn hoặc nói rõ giới hạn với người dùng.',
     '',
-    summary.forModel,
+    data,
   ].join('\n')
 }
 

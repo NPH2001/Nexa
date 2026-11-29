@@ -9,7 +9,7 @@ import {
   toJsonSchema,
   truncateField,
 } from './shared.js'
-import { summarizeConfluencePage } from './confluence-shared.js'
+import { readConfluencePage, summarizeConfluencePage } from './confluence-shared.js'
 
 /**
  * Mọi tool WRITE Confluence (§10.1/§10.2, §22.3).
@@ -568,15 +568,29 @@ async function previewCreatePage(opts: {
   }
 }
 
+/** Ngưỡng cảnh báo: nội dung mới mất từ chừng này phần trăm độ dài trở lên (phản biện trục 2, A4). */
+const SHRINK_WARNING_PERCENT = 50
+
+/**
+ * Phần trăm độ dài bị mất khi ghi đè, hoặc `null` nếu không đáng cảnh báo / không so được. Chỉ là
+ * ước lượng: bản cũ đọc dạng markdown, bản mới theo `content_format` của lời gọi.
+ */
+function contentShrink(before: string | null, after: string | undefined): number | null {
+  if (before === null || after === undefined) return null
+  const percent = Math.round((1 - after.length / before.length) * 100)
+  return percent >= SHRINK_WARNING_PERCENT ? percent : null
+}
+
 /**
  * Nhãn của một trang để người dùng đối chiếu: tên trang nếu đọc được, không thì chỉ ID kèm lời nói
  * rõ là không đọc được (phản biện trục 5, T1 bước 3 — cùng nguyên tắc A1).
  */
 async function describePage(ctx: PreviewContext, pageId: string): Promise<string> {
   try {
-    const record = asRecord(await ctx.readTool('confluence_get_page', { page_id: pageId }))
-    const title = record?.['title']
-    if (typeof title === 'string' && title !== '') return `"${title}" (ID ${pageId})`
+    const title = readConfluencePage(
+      await ctx.readTool('confluence_get_page', { page_id: pageId }),
+    )?.title
+    if (title !== undefined && title !== '') return `"${title}" (ID ${pageId})`
   } catch {
     // rơi xuống nhãn "không đọc được"
   }
@@ -622,18 +636,21 @@ async function previewUpdatePage(
   ctx: PreviewContext,
 ): Promise<ToolPreview> {
   let beforeTitle: string | null = null
+  let beforeBody: string | null = null
   try {
-    const raw = await ctx.readTool('confluence_get_page', {
-      page_id: input.page_id,
-      include_metadata: true,
-      convert_to_markdown: true,
-    })
-    const record = asRecord(raw)
-    beforeTitle =
-      record === null ? null : typeof record['title'] === 'string' ? record['title'] : null
+    const parts = readConfluencePage(
+      await ctx.readTool('confluence_get_page', {
+        page_id: input.page_id,
+        include_metadata: true,
+        convert_to_markdown: true,
+      }),
+    )
+    beforeTitle = parts === null || parts.title === '' ? null : parts.title
+    beforeBody = parts === null || parts.body === '' ? null : parts.body
   } catch {
-    beforeTitle = null
+    // không đọc được: preview nói thẳng ở impactWarning
   }
+  const shrink = contentShrink(beforeBody, input.content)
 
   const newParent =
     input.parent_id === undefined ? undefined : await describePage(ctx, input.parent_id)
@@ -659,9 +676,9 @@ async function previewUpdatePage(
         ? []
         : [
             {
-              field: 'Nội dung',
-              before: null,
-              after: '(nội dung mới sẽ ghi đè toàn bộ nội dung hiện tại)',
+              field: 'Nội dung (ghi đè toàn bộ)',
+              before: beforeBody === null ? null : `${String(beforeBody.length)} ký tự`,
+              after: `${String(input.content.length)} ký tự`,
             },
           ]),
     ],
@@ -669,6 +686,11 @@ async function previewUpdatePage(
       beforeTitle === null
         ? 'Không đọc được trang hiện tại — không hiển thị được tiêu đề cũ. Kiểm tra kỹ trước khi xác nhận.'
         : 'Nội dung cũ sẽ bị ghi đè. Confluence giữ lịch sử phiên bản nhưng Nexa không tự hoàn tác được.',
+      ...(shrink === null
+        ? []
+        : [
+            `Nội dung mới ngắn hơn khoảng ${String(shrink)}% so với hiện tại — nếu chỉ định sửa một đoạn, phần còn lại của trang sẽ mất.`,
+          ]),
       ...(newParent === undefined
         ? []
         : [

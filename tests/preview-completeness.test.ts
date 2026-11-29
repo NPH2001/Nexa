@@ -84,8 +84,14 @@ function sampleInput(schema: z.ZodTypeAny): { input: unknown; canaries: Canary[]
       case 'ZodNullable':
       case 'ZodDefault':
         return walk(def['innerType'] as z.ZodTypeAny, field)
-      case 'ZodEffects':
-        return walk(def['schema'] as z.ZodTypeAny, field)
+      case 'ZodEffects': {
+        const value = walk(def['schema'] as z.ZodTypeAny, field)
+        if (s.safeParse(value).success) return value
+        // Chuỗi JSON mảng object (tool tạo hàng loạt): canary vừa sinh nằm trong một bản ghi.
+        const json = JSON.stringify([{ summary: value, name: value }])
+        canaries.push({ field, value: json })
+        return json
+      }
       case 'ZodUnion':
         return walk((def['options'] as readonly z.ZodTypeAny[])[0]!, field)
       case 'ZodObject':

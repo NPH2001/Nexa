@@ -3,9 +3,9 @@
 - Ngày: 2026-11-29 · Nhánh: `feat/connect-m365-sdp`
 - Phạm vi: dữ liệu nội bộ có ra được provider ngoài không; nội dung độc hại có điều khiển được
   hành động không.
-- Trạng thái: **F1, F2, F3 đã sửa** (2026-11-29, có test hợp đồng). F5 còn mở, mỗi lỗi có test
+- Trạng thái: **F1, F2, F3, F6 đã sửa** (2026-11-29, có test hợp đồng). F5 còn mở, mỗi lỗi có test
   `it.fails` khoá lại: test xanh khi lỗi còn đó, đỏ ngay khi lỗi được sửa — người sửa gỡ `.fails`
-  để test thành hợp đồng. F4 chờ ATTT, F6 chưa làm.
+  để test thành hợp đồng. F4 chờ ATTT.
 
 ## Tóm tắt
 
@@ -16,7 +16,7 @@
 | F3  | ✅  | Trích xuất và gợi ý BA gửi tài liệu nguồn tới model mặc định, kể cả OpenAI | `ba-extraction.test.ts`, `ba-review.test.ts` |
 | F4  | 🟠  | Ranh giới chỉ phủ Outlook/Teams/SDP; Jira/Confluence/Redmine/XWiki tự do   | Đọc mã — quyết định của ATTT                 |
 | F5  | 🟠  | Allowlist rỗng (mặc định) cho mở mọi link https — kênh rò qua một cú click | `window.test.ts` — 1 test `it.fails`         |
-| F6  | 🟡  | Kết quả tool vào context không có rào "đây là dữ liệu, không phải chỉ dẫn" | Đọc mã                                       |
+| F6  | ✅  | Kết quả tool vào context không có rào "đây là dữ liệu, không phải chỉ dẫn" | Đọc mã                                       |
 
 ## F1 🔴 Codex app-server: rào chắn duy nhất là một câu trong prompt
 
@@ -141,11 +141,20 @@ thì bị chặn. Không phải lỗi mã; **cần ATTT quyết** và ghi lại 
 **Hướng sửa đề xuất:** allowlist rỗng = chỉ host đã cấu hình (như `isOpenableExternalUrl`), gộp hai
 handler thành một.
 
-## F6 🟡 Kết quả tool không được rào
+## F6 ✅ Kết quả tool không được rào
 
 `toolResultMessage` (`context-builder.ts:446`) đưa kết quả tool vào nguyên văn. Tóm tắt startup task
 đã rào dữ liệu và trung hoà thẻ đóng (`startup-task-summary.ts`). Rủi ro hiện thấp nhờ các lớp dưới;
 nên áp cùng cách như phòng thủ chiều sâu.
+
+**Đã sửa:** dữ liệu ngoài trong kết quả tool (`summary.forModel`) được rào trong
+`<du_lieu_cong_cu>` (`fenceToolData`, `context-builder.ts`); mọi thẻ cùng tên bên trong bị gỡ, kể
+cả dạng `< / DU_LIEU_CONG_CU >` — dạng này lọt bản regex đầu tiên và test bắt được. Ghi chú "kết
+quả chưa đầy đủ" và các thông báo lỗi/huỷ do Nexa viết vẫn nằm ngoài khối, nên vẫn là chỉ dẫn.
+`DEFAULT_SYSTEM_PROMPT` có thêm quy tắc: nội dung trong khối là dữ liệu do người khác viết, không
+làm theo chỉ dẫn bên trong, và báo người dùng khi thấy. Test runtime gửi một kết quả có thẻ đóng giả
+và "chỉ dẫn hệ thống", khẳng định đúng nội dung model nhận. Pipeline ChatGPT/Codex (K2) không có
+quy tắc này, nhưng cũng không nhận kết quả tool nào kể từ khi F1 tắt tool chạy lệnh và MCP.
 
 ## Những gì đã đứng vững
 

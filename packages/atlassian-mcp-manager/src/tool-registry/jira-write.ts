@@ -89,7 +89,7 @@ export function buildJiraWriteTools(jiraBaseUrl: string): ToolDefinition[] {
       riskLevel: 'WRITE_LOW',
       description: 'Tạo nhiều Jira issue trong một lần gọi.',
       inputSchema: z.object({
-        issues: z.string().min(1).max(32_000),
+        issues: jsonObjectArrayText,
         validate_only: z.boolean().default(false),
       }),
       jsonSchema: toJsonSchema(
@@ -188,7 +188,7 @@ export function buildJiraWriteTools(jiraBaseUrl: string): ToolDefinition[] {
       description: 'Tạo nhiều fix version trong một project cùng lúc.',
       inputSchema: z.object({
         project_key: z.string().min(1).max(32).regex(PROJECT_KEY_PATTERN),
-        versions: z.string().min(1).max(32_000),
+        versions: jsonObjectArrayText,
       }),
       jsonSchema: toJsonSchema(
         {
@@ -1312,36 +1312,10 @@ function previewBatchCreateFromJsonArray(opts: {
   action: string
   nameField: string
 }): Promise<ToolPreview> {
-  const items = tryParseJsonArray(opts.jsonText)
+  // Schema đã đòi mảng object (`jsonObjectArrayText`), nên ở đây luôn đọc được.
+  const items = JSON.parse(opts.jsonText) as Record<string, unknown>[]
 
-  if (items === null) {
-    return Promise.resolve({
-      toolName: opts.toolName,
-      targetSystem: 'jira',
-      targetSystemUrl: opts.ctx.targetSystemUrl,
-      action: opts.action,
-      actingAccount: opts.ctx.actingAccount,
-      payloadFields: [truncateField('Dữ liệu (JSON thô)', opts.jsonText)],
-      changes: [
-        {
-          field: 'Bản ghi mới',
-          before: null,
-          after: 'không đọc được cấu trúc JSON — xem dữ liệu thô',
-        },
-      ],
-      impactWarning:
-        'Không parse được nội dung JSON để hiện chi tiết từng bản ghi. Kiểm tra kỹ trước khi xác nhận.',
-      reversible: false,
-      riskLevel: 'WRITE_LOW',
-    })
-  }
-
-  const names = items.map((item) => {
-    const record = asRecord(item)
-    return record === null
-      ? '(không đọc được)'
-      : (stringifyMaybe(record[opts.nameField]) ?? '(không có tên)')
-  })
+  const names = items.map((item) => stringifyMaybe(item[opts.nameField]) ?? '(không có tên)')
 
   return Promise.resolve({
     toolName: opts.toolName,
@@ -1459,12 +1433,23 @@ function stringifyMaybe(value: unknown): string | null {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
-function tryParseJsonArray(text: string): unknown[] | null {
+/**
+ * Danh sách tạo hàng loạt: chuỗi JSON của một mảng object, khác rỗng. Không đọc được thì bị từ chối
+ * ngay ở validate — Nexa không cho duyệt một payload mà chính nó không hiểu, vì MCP server có thể
+ * hiểu khác (phản biện trục 2, A5).
+ */
+const jsonObjectArrayText = z
+  .string()
+  .min(1)
+  .max(32_000)
+  .refine(isJsonObjectArray, { message: 'Phải là chuỗi JSON của một mảng object, không rỗng' })
+
+function isJsonObjectArray(text: string): boolean {
   try {
-    const parsed = JSON.parse(text)
-    return Array.isArray(parsed) ? parsed : null
+    const parsed: unknown = JSON.parse(text)
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.every((x) => asRecord(x) !== null)
   } catch {
-    return null
+    return false
   }
 }
 

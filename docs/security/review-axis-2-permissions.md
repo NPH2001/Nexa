@@ -3,7 +3,8 @@
 - Ngày: 2026-11-29 · Nhánh: `feat/connect-m365-sdp`
 - Phạm vi: một lớp Confirmation Guard có đủ cho DESTRUCTIVE không; người dùng có thể xác nhận nhầm
   không; preview có đủ để người dùng thật sự kiểm tra không.
-- Trạng thái: **A1, A2, A3 đã sửa** (2026-11-29, có test hợp đồng). A4–A6 còn mở.
+- Trạng thái: **A1–A5 đã sửa** (2026-11-29, có test hợp đồng). A6 là rủi ro đã chấp nhận: G1 được
+  giữ nguyên sau phản biện trục 7 (P1).
 
 ## Bối cảnh
 
@@ -22,9 +23,9 @@ user-in-the-loop dựa vào giả định này."_ Trục này hỏi: Nexa có ch
 | A1  | ✅  | Preview xoá vĩnh viễn chỉ hiện ID thô — không có gì để đối chiếu                               | `mcp.test.ts` — 2 test `it.fails`   |
 | A2  | ✅  | DESTRUCTIVE xác nhận y hệt WRITE_HIGH: một hộp thoại, một cú bấm                               | Đọc mã — cần chủ sản phẩm quyết     |
 | A3  | ✅  | "Đã xác nhận" không gắn với người: renderer tự gọi `tool:approve` được                         | Đọc mã — trái giả định threat model |
-| A4  | 🟡  | Ghi đè trang Confluence không cho thấy bao nhiêu nội dung sẽ mất                               | Đọc mã                              |
-| A5  | 🟡  | Tạo hàng loạt: JSON không đọc được vẫn xác nhận được; một lần duyệt, không giới hạn số bản ghi | Đọc mã                              |
-| A6  | 🟡  | Mặc định không nhất quán: gửi mail/Teams tắt, nhưng xoá Jira/Confluence và ghi SDP bật         | `settings.ts` — quyết định G1       |
+| A4  | ✅  | Ghi đè trang Confluence không cho thấy bao nhiêu nội dung sẽ mất                               | Đọc mã                              |
+| A5  | ✅  | Tạo hàng loạt: JSON không đọc được vẫn xác nhận được; một lần duyệt, không giới hạn số bản ghi | Đọc mã                              |
+| A6  | ⚪  | Mặc định không nhất quán: gửi mail/Teams tắt, nhưng xoá Jira/Confluence và ghi SDP bật         | `settings.ts` — quyết định G1       |
 
 ## A1 🔴 Preview xoá vĩnh viễn chỉ hiện ID
 
@@ -101,14 +102,21 @@ chờ hết hạn). WRITE_HIGH không bị hỏi thêm. Test đột biến: gỡ
 - Kẻ tấn công chạy được mã dưới tài khoản Windows của người dùng vẫn bấm được hộp thoại native —
   ngoài phạm vi, đúng giả định 1 của threat model.
 
-## A4 🟡 Ghi đè trang Confluence không lượng hoá phần mất
+## A4 ✅ Ghi đè trang Confluence không lượng hoá phần mất
 
 `previewUpdatePage` (`confluence-write.ts:621`) đã đọc trang hiện tại nhưng chỉ lấy tiêu đề; nội
 dung hiện là _"(nội dung mới sẽ ghi đè toàn bộ nội dung hiện tại)"_. Kiểu hỏng quen thuộc của
 agent — "sửa một lỗi chính tả" nhưng gửi lại bản tóm tắt — không hiện ra. Hiện độ dài cũ → mới
 (và cảnh báo khi giảm mạnh) gần như miễn phí vì trang đã được đọc.
 
-## A5 🟡 Tạo hàng loạt
+**Đã sửa:** preview đọc cả nội dung trang cũ (`readConfluencePage`, dùng chung với
+`summarizeConfluencePage` — cùng một tri thức "nội dung trang nằm ở đâu" cho mọi hình dạng
+payload). Thay đổi "Nội dung (ghi đè toàn bộ)" hiện `N ký tự → M ký tự`; mất từ 50% độ dài trở lên
+thì cảnh báo "nếu chỉ định sửa một đoạn, phần còn lại của trang sẽ mất". Chỉ là ước lượng: bản cũ
+đọc dạng markdown, bản mới theo `content_format`. Không đọc được trang thì không so, và cảnh báo cũ
+"không đọc được trang hiện tại" vẫn hiện.
+
+## A5 ✅ Tạo hàng loạt
 
 `jira_batch_create_issues` (WRITE_LOW): khi JSON không parse được, preview hiện dữ liệu thô và
 **vẫn cho xác nhận** (`previewBatchCreateFromJsonArray`) — Nexa không hiểu payload nhưng MCP server
@@ -116,7 +124,12 @@ có thể hiểu khác. Một lần duyệt tạo được bao nhiêu issue cũn
 tính là một write trong hạn mức một-write-mỗi-lượt. Đề xuất: không parse được thì từ chối; hiện số
 bản ghi ở dòng hành động.
 
-## A6 🟡 Mặc định không nhất quán
+**Đã sửa:** `issues` của `jira_batch_create_issues` và `versions` của `jira_batch_create_versions`
+phải là chuỗi JSON của một mảng object khác rỗng (`jsonObjectArrayText`); sai thì bị từ chối ở
+validate, trước khi có hộp thoại — nhánh preview "JSON thô" đã gỡ. Số bản ghi đã có sẵn ở dòng hành
+động. Chưa đặt trần số bản ghi mỗi lần duyệt: chưa có yêu cầu nào cho con số đó.
+
+## A6 ⚪ Mặc định không nhất quán — rủi ro đã chấp nhận (G1)
 
 `outlookSend`/`teamsSend` mặc định **tắt** với lý do rõ ràng (đến tay người nhận, không thu hồi
 được). Cùng lý do đó áp cho xoá vĩnh viễn (`jiraWorkflow`, `confluenceWriteHigh`) và

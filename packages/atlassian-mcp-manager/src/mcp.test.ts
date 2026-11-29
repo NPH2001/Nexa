@@ -721,3 +721,82 @@ describe('preview nói rõ đích và người được tạo hộ (T1 bước 3
     expect(preview.impactWarning).toContain('NHÂN DANH giam.doc')
   })
 })
+
+describe('ghi đè trang Confluence cho thấy phần mất (A4)', () => {
+  const registry = buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL })
+  const update = registry.find((d) => d.name === 'confluence_update_page')!
+  const oldBody = 'Quy trình phê duyệt. '.repeat(50)
+  const ctx = {
+    actingAccount: 'nguyen.van.a',
+    targetSystemUrl: CONFLUENCE_URL,
+    // Hình dạng của mcp-atlassian: nội dung nằm dưới `content.value`.
+    readTool: () =>
+      Promise.resolve({ metadata: { title: 'Quy trình' }, content: { value: oldBody } }),
+  } as never
+
+  it('hiện độ dài cũ → mới và cảnh báo khi nội dung giảm mạnh', async () => {
+    const preview = await update.buildPreview!(
+      { page_id: '7', title: 'Quy trình', content: 'Sửa chính tả.' } as never,
+      ctx,
+    )
+
+    expect(preview.changes).toContainEqual({
+      field: 'Nội dung (ghi đè toàn bộ)',
+      before: `${String(oldBody.length)} ký tự`,
+      after: '13 ký tự',
+    })
+    expect(preview.changes).toContainEqual({
+      field: 'Tiêu đề',
+      before: 'Quy trình',
+      after: 'Quy trình',
+    })
+    expect(preview.impactWarning).toContain('phần còn lại của trang sẽ mất')
+  })
+
+  it('không cảnh báo mất nội dung khi độ dài tương đương', async () => {
+    const preview = await update.buildPreview!(
+      { page_id: '7', title: 'Quy trình', content: `${oldBody}Thêm một dòng.` } as never,
+      ctx,
+    )
+
+    expect(preview.impactWarning).not.toContain('phần còn lại của trang sẽ mất')
+  })
+})
+
+describe('tạo hàng loạt không duyệt payload Nexa không hiểu (A5)', () => {
+  const registry = buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL })
+
+  it.each([
+    ['jira_batch_create_issues', 'issues'],
+    ['jira_batch_create_versions', 'versions'],
+  ])(
+    '%s từ chối JSON không đọc được, không phải mảng, rỗng, hoặc phần tử không phải object',
+    (name, field) => {
+      const tool = registry.find((d) => d.name === name)!
+      const base = { project_key: 'DEV' }
+      for (const bad of ['[{"summary": "a"', '{"summary": "a"}', '[]', '["a", 1]']) {
+        expect(tool.inputSchema.safeParse({ ...base, [field]: bad }).success, bad).toBe(false)
+      }
+      expect(
+        tool.inputSchema.safeParse({ ...base, [field]: '[{"summary":"a","name":"a"}]' }).success,
+      ).toBe(true)
+    },
+  )
+
+  it('preview đếm số bản ghi ở dòng hành động', async () => {
+    const tool = registry.find((d) => d.name === 'jira_batch_create_issues')!
+    const input = tool.inputSchema.parse({
+      issues: '[{"project_key":"DEV","summary":"A"},{"project_key":"DEV","summary":"B"}]',
+    })
+    const preview = await tool.buildPreview!(
+      input as never,
+      {
+        actingAccount: 'nguyen.van.a',
+        targetSystemUrl: JIRA_URL,
+        readTool: () => Promise.reject(new Error('x')),
+      } as never,
+    )
+
+    expect(preview.action).toContain('(2 bản ghi)')
+  })
+})
