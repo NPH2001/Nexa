@@ -182,7 +182,6 @@ async function applyAgentModel(
             provider: 'chatgpt' as const,
           }
         : services.models.resolveForConversation(agent.modelId, agent.modelProvider)
-    if (agent.modelProvider === 'chatgpt' && !services.policy.allowDirectOpenAi) return
     services.conversations.setModel(conversationId, {
       modelId: model.modelId,
       provider: model.provider,
@@ -256,22 +255,9 @@ function registerChatGptHandlers(ctx: IpcContext): HandlersOf<'chatgpt'> {
 
   return {
     'chatgpt:status': () => services.chatgpt.status(),
-    'chatgpt:models': () => {
-      if (!services.policy.allowDirectOpenAi) {
-        throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
-          safeDetail: 'managed ChatGPT model catalog is disabled by organisation policy',
-        })
-      }
-      return services.chatgpt.models()
-    },
-    'chatgpt:login': () => {
-      if (!services.policy.allowDirectOpenAi) {
-        throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
-          safeDetail: 'managed ChatGPT login is disabled by organisation policy',
-        })
-      }
-      return services.chatgpt.login()
-    },
+    // Cổng policy nằm trong `ChatGptAccountService` (phản biện trục 4, K3).
+    'chatgpt:models': () => services.chatgpt.models(),
+    'chatgpt:login': () => services.chatgpt.login(),
     // Cho phép đăng xuất kể cả khi policy vừa đổi để người dùng luôn gỡ được phiên cũ.
     'chatgpt:logout': () => services.chatgpt.logout(),
   }
@@ -341,11 +327,6 @@ function registerConversationHandlers(ctx: IpcContext): HandlersOf<'conversation
         offset: input.offset,
       }),
     'conversation:create': async (input) => {
-      if (input.modelProvider === 'chatgpt' && !services.policy.allowDirectOpenAi) {
-        throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
-          safeDetail: 'managed ChatGPT conversation creation is disabled by organisation policy',
-        })
-      }
       const model =
         input.modelId === null || input.modelProvider === null
           ? null

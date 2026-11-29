@@ -4,7 +4,9 @@ import { createInterface, type Interface as ReadLineInterface } from 'node:readl
 import {
   ERROR_CODES,
   NexaError,
+  isProviderAllowedByPolicy,
   type ChatGptAccountStatus,
+  type OrgPolicy,
   type ChatGptModel,
   type ChatGptRateLimitWindow,
   type ErrorCode,
@@ -75,6 +77,11 @@ export interface ChatGptAccountServiceOptions {
    * đăng xuất luôn Codex CLI.
    */
   readonly codexHome: string
+  /**
+   * Policy tổ chức, kiểm ngay trong service (phản biện trục 4, K3): nơi gọi mới — IPC, job nền —
+   * không thể quên cổng. `status()`/`logout()` không bị chặn: người dùng luôn gỡ được phiên cũ.
+   */
+  readonly policy: Pick<OrgPolicy, 'allowDirectOpenAi'>
 }
 
 /**
@@ -184,6 +191,7 @@ export class ChatGptAccountService {
   }
 
   async models(): Promise<ChatGptModel[]> {
+    this.requireAllowedByPolicy('model catalog')
     try {
       await this.ensureStarted()
       return await this.readModels()
@@ -193,6 +201,7 @@ export class ChatGptAccountService {
   }
 
   async resolveModel(modelId: string): Promise<ChatGptModel> {
+    this.requireAllowedByPolicy('model')
     await this.ensureStarted()
     await this.requireAuthenticated()
     const model = (await this.readModels()).find((item) => item.modelId === modelId)
@@ -206,6 +215,7 @@ export class ChatGptAccountService {
 
   /** Chạy một lượt text chat bằng Codex App Server và stream delta đã lọc về controller. */
   async runTurn(input: ChatGptTurnInput): Promise<void> {
+    this.requireAllowedByPolicy('chat')
     await this.ensureStarted()
     const model = await this.resolveModel(input.modelId)
     const effort = chooseReasoningEffort(model, input.reasoningEffort)
@@ -278,6 +288,7 @@ export class ChatGptAccountService {
   }
 
   async login(): Promise<ChatGptAccountStatus> {
+    this.requireAllowedByPolicy('login')
     if (this.loginInFlight) {
       throw new NexaError(ERROR_CODES.OPERATION_ALREADY_RUNNING, {
         safeDetail: 'ChatGPT login already in progress',
@@ -367,6 +378,13 @@ export class ChatGptAccountService {
     await this.stop()
     clearCodexData(this.opts.codexHome, { keepAuth: !includeCredentials })
     this.log.info('codex-home-purged', { includedCredentials: includeCredentials })
+  }
+
+  private requireAllowedByPolicy(action: string): void {
+    if (isProviderAllowedByPolicy('chatgpt', this.opts.policy)) return
+    throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
+      safeDetail: `managed ChatGPT ${action} is disabled by organisation policy`,
+    })
   }
 
   /** Dừng tiến trình và chờ nó thoát hẳn: SQLite đang mở với WAL sẽ ghi lại file vừa xoá. */

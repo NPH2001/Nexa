@@ -5,7 +5,7 @@
   tương lai dễ làm hỏng quy tắc an toàn mà không ai biết.
 - Câu hỏi dẫn đường: **một quy tắc an toàn được định nghĩa ở mấy chỗ?** Ba trục trước cho thấy lỗi
   thật đều nằm ở chỗ một quy tắc có nhiều bản sao và một bản bị quên.
-- Trạng thái: **K1 đã sửa** (2026-11-29, kèm F3 của trục 1). K2–K4 còn mở.
+- Trạng thái: **K1, K3 đã sửa** (2026-11-29; K1 kèm F3 của trục 1). K2, K4 còn mở.
 
 ## Tóm tắt
 
@@ -13,7 +13,7 @@
 | --- | --- | ---------------------------------------------------------------------------------------------- |
 | K1  | ✅  | 5 tính năng gọi LLM một lần, mỗi cái tự chọn model và tự quyết provider ngoài — **gốc của F3** |
 | K2  | 🟠  | Chat ChatGPT là pipeline thứ hai song song agent-runtime; quy tắc chung phải viết hai lần      |
-| K3  | 🟡  | Cổng policy `allowDirectOpenAi` của ChatGPT nằm ở 5 nơi gọi, không nằm trong service           |
+| K3  | ✅  | Cổng policy `allowDirectOpenAi` của ChatGPT nằm ở 5 nơi gọi, không nằm trong service           |
 | K4  | 🟡  | Hợp đồng tool dùng chung (`ToolDefinition`, `RiskLevel`, …) nằm trong package Atlassian        |
 | K5  | ⚪  | Vài file lớn gánh nhiều việc — ghi nhận, chưa đáng tách                                        |
 
@@ -91,7 +91,7 @@ một `withAgentInstructions`; tách những quy tắc không phụ thuộc tool
 một khối dùng chung cho cả hai prompt. Gộp hẳn vào runtime chỉ đáng làm nếu ChatGPT được
 cấp tool — hiện F1 cố ý không cấp.
 
-## K3 🟡 Cổng policy ChatGPT nằm ở nơi gọi
+## K3 ✅ Cổng policy ChatGPT nằm ở nơi gọi
 
 Với OpenAI, `allowDirectOpenAi` được kiểm **bên trong** `ModelService` và `ConnectionService`, qua
 helper chung `isProviderAllowedByPolicy`. Với ChatGPT, nó được viết lại inline ở 5 chỗ: 4 trong
@@ -103,6 +103,17 @@ bằng ChatGPT) sẽ đi qua policy mà không ai để ý. **Đề xuất:** in
 `ChatGptAccountService` và kiểm trong `login()`/`models()`/`runTurn()` bằng
 `isProviderAllowedByPolicy('chatgpt', …)`; các chỗ inline trong IPC xoá đi. `logout()` giữ nguyên
 không kiểm (người dùng luôn phải gỡ được phiên cũ).
+
+### Đã sửa
+
+`ChatGptAccountService` nhận `policy` qua constructor; `login()`, `models()`, `resolveModel()` và
+`runTurn()` gọi `isProviderAllowedByPolicy('chatgpt', …)` **trước khi spawn app-server**. Năm chỗ
+inline đã gỡ. Hợp đồng tách hai tầng: test service khẳng định chặn và không spawn; test IPC khẳng
+định lỗi của service được truyền ra mà không tạo hội thoại hay đổi model. Test đột biến: làm cổng
+thành no-op thì 4 test đỏ.
+
+Một thay đổi nhỏ: `conversation:create` với provider `chatgpt` nhưng `modelId: null` giờ được tạo
+(không gắn model nào — không có gì để chặn); lượt gửi đầu tiên vẫn bị cổng chặn.
 
 ## K4 🟡 Hợp đồng tool nằm trong package Atlassian
 

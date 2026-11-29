@@ -341,11 +341,6 @@ export class ChatController {
     readonly modelId: string
     readonly defaultReasoningEffort: string | null
   }> {
-    if (!this.services.policy.allowDirectOpenAi) {
-      throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
-        safeDetail: 'managed ChatGPT chat is disabled by organisation policy',
-      })
-    }
     if (modelId === null) throw new NexaError(ERROR_CODES.CHATGPT_MODEL_UNAVAILABLE)
     const model = await this.services.chatgpt.resolveModel(modelId)
     return {

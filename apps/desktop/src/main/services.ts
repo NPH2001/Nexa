@@ -294,6 +294,7 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
     openExternal: (url) => shell.openExternal(url),
     chatCwd: codexChatDir,
     codexHome,
+    policy,
   })
 
   const services: NexaServices = {

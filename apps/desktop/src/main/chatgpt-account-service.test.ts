@@ -56,6 +56,7 @@ describe('ChatGptAccountService', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal: vi.fn(),
       spawnAppServer: () => {
         throw new Error('ENOENT codex')
@@ -103,6 +104,7 @@ describe('ChatGptAccountService', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -172,6 +174,7 @@ describe('ChatGptAccountService', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -272,6 +275,7 @@ describe('ChatGptAccountService', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal: vi.fn(),
       chatCwd: '/tmp/nexa-chat',
       spawnAppServer: () => child as never,
@@ -365,6 +369,7 @@ describe('ChatGptAccountService', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -434,6 +439,7 @@ describe('ChatGptAccountService', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal,
       spawnAppServer: () => child as never,
     })
@@ -466,6 +472,7 @@ describe('ChatGptAccountService', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal,
       spawnAppServer: () => child as never,
     })
@@ -501,6 +508,7 @@ describe('ChatGptAccountService', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -579,6 +587,7 @@ describe('cô lập app-server (F1)', () => {
       logger: new Logger({ sink, minLevel: 'debug' }),
       appVersion: '0.1.0-test',
       codexHome: '/tmp/nexa-codex-home',
+      policy: { allowDirectOpenAi: true },
       openExternal: vi.fn(),
       spawnAppServer: () => child as never,
     })
@@ -662,6 +671,7 @@ describe('dọn CODEX_HOME (S1/S2)', () => {
       logger: logger(),
       appVersion: '0.1.0-test',
       codexHome: home,
+      policy: { allowDirectOpenAi: true },
       openExternal: vi.fn(),
       spawnAppServer: () => {
         onSpawn()
@@ -731,5 +741,56 @@ describe('dọn CODEX_HOME (S1/S2)', () => {
       expect(readdirSync(home)).toEqual(['auth.json'])
       server.close()
     }
+  })
+})
+
+/**
+ * Phản biện trục 4, K3: cổng `allowDirectOpenAi` nằm trong service, nên nơi gọi mới không thể quên.
+ * Bị chặn thì không spawn app-server; `status()`/`logout()` vẫn chạy để gỡ được phiên cũ.
+ */
+describe('policy tổ chức (K3)', () => {
+  function blockedService() {
+    const child = new FakeChild()
+    const server = serve(child, (message) =>
+      message['method'] === 'account/read' ? { account: null } : {},
+    )
+    const spawnAppServer = vi.fn(() => child as never)
+    const service = new ChatGptAccountService({
+      logger: logger(),
+      appVersion: '0.1.0-test',
+      codexHome: '/khong-dung-toi',
+      policy: { allowDirectOpenAi: false },
+      openExternal: vi.fn(),
+      spawnAppServer,
+    })
+    return { service, spawnAppServer, server }
+  }
+
+  it.each([
+    ['login', (s: ChatGptAccountService) => s.login()],
+    ['models', (s: ChatGptAccountService) => s.models()],
+    ['resolveModel', (s: ChatGptAccountService) => s.resolveModel('gpt-x')],
+    [
+      'runTurn',
+      (s: ChatGptAccountService) =>
+        s.runTurn({ modelId: 'gpt-x', prompt: 'x', history: [] } as never),
+    ],
+  ])('%s bị chặn trước khi spawn app-server', async (_name, call) => {
+    const { service, spawnAppServer, server } = blockedService()
+
+    await expect(call(service)).rejects.toMatchObject({
+      code: 'PROVIDER_DISABLED_BY_POLICY',
+    })
+    expect(spawnAppServer).not.toHaveBeenCalled()
+    server.close()
+  })
+
+  it('status và logout vẫn chạy khi policy tắt', async () => {
+    const { service, server } = blockedService()
+
+    await expect(service.status()).resolves.toMatchObject({ authenticated: false })
+    await expect(service.logout()).resolves.toMatchObject({ authenticated: false })
+    await service.dispose()
+    server.close()
   })
 })

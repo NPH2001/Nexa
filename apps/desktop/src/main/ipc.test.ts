@@ -765,16 +765,17 @@ describe('registerIpc', () => {
     expect(models).toMatchObject({ data: [{ modelId: 'gpt-5.6-sol', isDefault: true }] })
   })
 
+  // Cổng policy nằm trong `ChatGptAccountService` (trục 4, K3); IPC chỉ phải truyền lỗi ra.
   it('chặn đăng nhập ChatGPT theo policy nhưng vẫn cho đăng xuất', async () => {
     const h = registerHarness(() => null, false)
+    h.chatGptLogin.mockRejectedValue(new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY))
+    h.chatGptModels.mockRejectedValue(new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY))
 
     const login = await h.handlers.get('chatgpt:login')?.({}, {})
     const models = await h.handlers.get('chatgpt:models')?.({}, {})
     const logout = await h.handlers.get('chatgpt:logout')?.({}, {})
 
-    expect(h.chatGptLogin).not.toHaveBeenCalled()
     expect(login).toMatchObject({ error: { code: ERROR_CODES.PROVIDER_DISABLED_BY_POLICY } })
-    expect(h.chatGptModels).not.toHaveBeenCalled()
     expect(models).toMatchObject({ error: { code: ERROR_CODES.PROVIDER_DISABLED_BY_POLICY } })
     expect(h.chatGptLogout).toHaveBeenCalledOnce()
     expect(logout).toMatchObject({
@@ -1021,13 +1022,13 @@ describe('registerIpc', () => {
 
   it('chặn tạo hội thoại Plus khi policy tắt provider ngoài', async () => {
     const h = registerHarness(() => null, false)
+    h.chatGptResolveModel.mockRejectedValue(new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY))
 
     const result = await h.handlers.get('conversation:create')?.(
       {},
       { title: 'Blocked Plus', modelId: 'gpt-5.6-sol', modelProvider: 'chatgpt' },
     )
 
-    expect(h.chatGptResolveModel).not.toHaveBeenCalled()
     expect(h.conversationCreate).not.toHaveBeenCalled()
     expect(result).toMatchObject({ error: { code: ERROR_CODES.PROVIDER_DISABLED_BY_POLICY } })
   })
@@ -1200,6 +1201,7 @@ describe('registerIpc', () => {
 
   it('agent dùng ChatGPT khi policy tắt provider ngoài thì không đổi model', async () => {
     const h = registerHarness(() => null, false)
+    h.chatGptResolveModel.mockRejectedValue(new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY))
     h.agentGet.mockReturnValue(makeAgent({ modelId: 'gpt-5.6-sol', modelProvider: 'chatgpt' }))
 
     const result = await h.handlers.get('conversation:setAgent')?.(
