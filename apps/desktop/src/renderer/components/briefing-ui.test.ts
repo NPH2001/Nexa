@@ -17,6 +17,8 @@ import {
   formatBriefingDueDate,
   formatBriefingTimestamp,
   isBriefingSourceBroken,
+  partitionBriefingNotices,
+  unconfiguredSummary,
 } from './briefing-ui.js'
 
 function reason(over: Partial<BriefingReasonView> = {}): BriefingReasonView {
@@ -240,5 +242,64 @@ describe('briefingSourceNotices: gộp ba nguồn Microsoft 365', () => {
       s('teams', 'unavailable'),
     ])
     expect(rows.map((r) => r.key)).toEqual(['teams'])
+  })
+})
+
+describe('partitionBriefingNotices + unconfiguredSummary (polish-ui-and-today-focus)', () => {
+  const s = (source: BriefingSourceStateView['source'], status: BriefingSourceStatusName) => ({
+    source,
+    status,
+    fetchedAt: null,
+    itemCount: 0,
+    truncatedCount: 0,
+  })
+
+  it('chỉ nguồn chưa kết nối vào nhóm gom; nguồn hỏng giữ nguyên thứ tự ở nhóm lỗi', () => {
+    const { problems, unconfigured } = partitionBriefingNotices(
+      briefingSourceNotices([
+        s('redmine', 'unavailable'),
+        s('sdp', 'not_configured'),
+        s('calendar', 'unauthenticated'),
+        s('mail', 'disabled_by_policy'),
+        s('teams', 'not_configured'),
+      ]),
+    )
+    expect(problems.map((r) => r.key)).toEqual(['redmine', 'calendar', 'mail'])
+    expect(unconfigured.map((r) => r.key)).toEqual(['sdp', 'teams'])
+  })
+
+  it('cam kết không bao giờ bị gom thành "chưa kết nối"', () => {
+    const rows = [
+      {
+        key: 'commitment',
+        source: 'commitment' as const,
+        status: 'not_configured' as const,
+        notice: { tone: 'info' as const, message: 'x', canRetry: false },
+      },
+    ]
+    expect(partitionBriefingNotices(rows).unconfigured).toEqual([])
+  })
+
+  it('nêu tên từng nguồn, nối bằng "và", Microsoft 365 đã gộp ra một tên', () => {
+    const { unconfigured } = partitionBriefingNotices(
+      briefingSourceNotices([
+        s('redmine', 'not_configured'),
+        s('sdp', 'not_configured'),
+        s('calendar', 'not_configured'),
+        s('mail', 'not_configured'),
+        s('teams', 'not_configured'),
+      ]),
+    )
+    expect(unconfiguredSummary(unconfigured)).toBe(
+      'Chưa kết nối Redmine, ServiceDesk Plus và Microsoft 365 nên bản tin chưa có việc từ các nguồn này.',
+    )
+  })
+
+  it('một nguồn thì nói "nguồn này"; không có nguồn nào thì null', () => {
+    const one = partitionBriefingNotices(briefingSourceNotices([s('sdp', 'not_configured')]))
+    expect(unconfiguredSummary(one.unconfigured)).toBe(
+      'Chưa kết nối ServiceDesk Plus nên bản tin chưa có việc từ nguồn này.',
+    )
+    expect(unconfiguredSummary([])).toBeNull()
   })
 })

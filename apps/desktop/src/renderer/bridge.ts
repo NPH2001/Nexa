@@ -48,6 +48,7 @@ import type {
   ToolCallRecord,
   ToolStatusEvent,
 } from '@nexa/shared-types/renderer'
+import type { Landscape } from '@nexa/ba-kit/landscape'
 
 /**
  * Client typed cho preload bridge.
@@ -373,6 +374,10 @@ export const api = {
       ingest: (id: string, fileToken: string) =>
         call<BankDocumentEvidenceView>('ba:checklist:ingest', { id, fileToken }),
       review: (id: string) => call<BankChecklistReportView>('ba:checklist:review', { id }),
+    },
+    landscape: {
+      get: () => call<Landscape>('ba:landscape:get'),
+      save: (landscape: Landscape) => call<Landscape>('ba:landscape:save', { landscape }),
     },
   },
 

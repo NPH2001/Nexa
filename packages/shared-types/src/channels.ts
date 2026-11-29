@@ -94,6 +94,8 @@ export const IPC_CHANNEL_NAMES = [
   'ba:checklist:read',
   'ba:checklist:ingest',
   'ba:checklist:review',
+  'ba:landscape:get',
+  'ba:landscape:save',
 
   'chat:send',
   'chat:cancel',

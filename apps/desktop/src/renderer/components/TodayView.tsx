@@ -10,6 +10,8 @@ import type {
 import { api, events } from '../bridge.js'
 import { getCommitmentAttention, sortCommitmentsForToday } from './commitment-ui.js'
 import { InlineError, LoadingSkeleton } from './StateBlocks.js'
+import { CheckInItem, type SnoozeMinutes } from './CheckInItem.js'
+import { checkInPlacement, formatRelativeDate, greetingForHour } from './today-ui.js'
 import {
   BRIEFING_GROUP_LABELS,
   BRIEFING_GROUP_TONES,
@@ -21,33 +23,17 @@ import {
   describeBriefingReason,
   formatAgendaTime,
   briefingSourceNotices,
+  partitionBriefingNotices,
+  unconfiguredSummary,
   formatBriefingDueDate,
   formatBriefingTimestamp,
 } from './briefing-ui.js'
 
-const SNOOZE_OPTIONS = [
-  { value: 60 as const, label: '1 giờ' },
-  { value: 1440 as const, label: '1 ngày' },
-  { value: 10080 as const, label: '1 tuần' },
-] as const
+const CHECK_IN_LIFECYCLE_NOTE =
+  'Chỉ nhắc khi Nexa đang mở — kể cả khi cửa sổ đang ẩn xuống khay hệ thống. Đóng Nexa là dừng hẳn: không có tiến trình nền nào nhắc thay. Thông báo hệ thống là tuỳ chọn riêng trong Cài đặt và mặc định tắt.'
 
 /** Khớp `ATTENTION_CACHE_TTL_MS` ở main. */
 const BRIEFING_AUTO_RELOAD_MS = 15 * 60_000
-
-export function greetingForHour(hour: number): string {
-  if (hour < 11) return 'Chào buổi sáng'
-  if (hour < 18) return 'Chào buổi chiều'
-  return 'Chào buổi tối'
-}
-
-export function describeCheckInReason(
-  triggerKind: CheckInSuggestion['triggerKind'],
-  triggerAt: string,
-): string {
-  return triggerKind === 'due'
-    ? `Đến hạn từ ${formatRelativeDate(triggerAt)}`
-    : `Đã tới lúc check-in từ ${formatRelativeDate(triggerAt)}`
-}
 
 /**
  * Nhãn ngày hết hạn của một mục bản tin.
@@ -91,7 +77,6 @@ export function TodayView(props: {
   const [checkInFailed, setCheckInFailed] = useState(false)
   const [busyCheckInId, setBusyCheckInId] = useState<string | null>(null)
   const [busyToggle, setBusyToggle] = useState(false)
-  const [snoozeMinutesById, setSnoozeMinutesById] = useState<Record<string, 60 | 1440 | 10080>>({})
   const [briefing, setBriefing] = useState<DailyBriefingView | null>(null)
   const [briefingLoading, setBriefingLoading] = useState(true)
   const [briefingFailed, setBriefingFailed] = useState(false)
@@ -190,6 +175,14 @@ export function TodayView(props: {
   const internalOnlyCount = active.filter((fact) => fact.sharingPolicy === 'internal_only').length
   const recentConversations = props.conversations.slice(0, 5)
   const pendingCheckIns = checkIns.filter((suggestion) => suggestion.state === 'pending')
+  const placement = checkInPlacement({
+    loading: checkInLoading,
+    failed: checkInFailed,
+    enabled: checkInsEnabled,
+    pendingCount: pendingCheckIns.length,
+  })
+  const notices = partitionBriefingNotices(briefingSourceNotices(briefing?.sources ?? []))
+  const unconfiguredNote = unconfiguredSummary(notices.unconfigured)
 
   const toggleCheckIns = (enabled: boolean): void => {
     void (async () => {
@@ -209,6 +202,7 @@ export function TodayView(props: {
   const respondToCheckIn = (
     suggestion: CheckInSuggestion,
     action: 'acted' | 'snoozed' | 'dismissed' | 'muted',
+    minutes?: SnoozeMinutes,
   ): void => {
     void (async () => {
       setBusyCheckInId(suggestion.id)
@@ -216,7 +210,7 @@ export function TodayView(props: {
         await api.checkIns.respond(
           suggestion.id,
           action,
-          action === 'snoozed' ? (snoozeMinutesById[suggestion.id] ?? 60) : undefined,
+          action === 'snoozed' ? (minutes ?? 60) : undefined,
         )
         await loadCheckIns()
         if (action === 'acted') {
@@ -246,6 +240,52 @@ export function TodayView(props: {
           Bắt đầu một việc mới
         </button>
       </header>
+
+      {placement === 'top' && (
+        <section className="today-card" aria-labelledby="today-checkins-title">
+          <div className="today-card-head">
+            <div>
+              <p className="today-kicker">Nhắc việc</p>
+              <h2 id="today-checkins-title">Cần check-in</h2>
+            </div>
+            {!checkInFailed && (
+              <div className="today-card-tools">
+                <span className="today-count">{String(pendingCheckIns.length)}</span>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={busyToggle}
+                  onClick={() => toggleCheckIns(false)}
+                >
+                  {busyToggle ? 'Đang tắt…' : 'Tắt nhắc việc'}
+                </button>
+              </div>
+            )}
+          </div>
+          {checkInFailed ? (
+            <InlineError
+              title="Không tải được danh sách check-in."
+              onRetry={() => void loadCheckIns()}
+            />
+          ) : (
+            <ul className="today-checkins" aria-label="Check-in cần chú ý">
+              {pendingCheckIns.map((suggestion) => (
+                <CheckInItem
+                  key={suggestion.id}
+                  suggestion={suggestion}
+                  busy={busyCheckInId === suggestion.id}
+                  linkedCaseId={
+                    baEnabled ? (caseIdByCommitment.get(suggestion.commitmentId) ?? null) : null
+                  }
+                  onRespond={(action, minutes) => respondToCheckIn(suggestion, action, minutes)}
+                  onOpenCase={(caseId) => props.onOpenCase(caseId, scrollTop())}
+                />
+              ))}
+            </ul>
+          )}
+          <p className="muted small">{CHECK_IN_LIFECYCLE_NOTE}</p>
+        </section>
+      )}
 
       <section className="today-card today-briefing" aria-labelledby="today-briefing-title">
         <div className="today-card-head">
@@ -294,7 +334,7 @@ export function TodayView(props: {
               <p className="today-briefing-summary">{briefing.summary.text}</p>
             )}
 
-            {briefingSourceNotices(briefing.sources).map(({ key, source, status, notice }) => {
+            {notices.problems.map(({ key, source, status, notice }) => {
               return (
                 <div
                   key={key}
@@ -312,18 +352,11 @@ export function TodayView(props: {
                       Thử lại
                     </button>
                   )}
-                  {status === 'not_configured' && source === 'redmine' && (
+                  {status === 'unauthenticated' && source !== 'commitment' && (
                     <button type="button" className="link" onClick={props.onOpenSettings}>
-                      Kết nối Redmine
+                      Mở Cài đặt kết nối
                     </button>
                   )}
-                  {(status === 'not_configured' || status === 'unauthenticated') &&
-                    source !== 'redmine' &&
-                    source !== 'commitment' && (
-                      <button type="button" className="link" onClick={props.onOpenSettings}>
-                        Mở Cài đặt kết nối
-                      </button>
-                    )}
                 </div>
               )
             })}
@@ -474,26 +507,28 @@ export function TodayView(props: {
                   </div>
                 ))
             )}
+
+            {unconfiguredNote !== null && (
+              <p className="today-briefing-setup muted small">
+                <span>{unconfiguredNote}</span>
+                <button type="button" className="link" onClick={props.onOpenSettings}>
+                  Thiết lập kết nối
+                </button>
+              </p>
+            )}
           </>
         )}
       </section>
 
       <div className="today-grid">
-        <section className="today-card today-card-wide" aria-labelledby="today-continue-title">
-          <div className="today-card-head">
-            <div>
-              <p className="today-kicker">Tiếp tục</p>
-              <h2 id="today-continue-title">Hội thoại gần đây</h2>
+        {recentConversations.length > 0 && (
+          <section className="today-card today-card-wide" aria-labelledby="today-continue-title">
+            <div className="today-card-head">
+              <div>
+                <p className="today-kicker">Tiếp tục</p>
+                <h2 id="today-continue-title">Hội thoại gần đây</h2>
+              </div>
             </div>
-          </div>
-          {recentConversations.length === 0 ? (
-            <div className="today-empty">
-              <p>Chưa có mạch công việc nào đang chờ.</p>
-              <button type="button" className="btn" onClick={props.onCreateConversation}>
-                Tạo hội thoại đầu tiên
-              </button>
-            </div>
-          ) : (
             <ul className="today-list" aria-label="Hội thoại gần đây">
               {recentConversations.map((conversation) => (
                 <li key={conversation.id}>
@@ -514,171 +549,8 @@ export function TodayView(props: {
                 </li>
               ))}
             </ul>
-          )}
-        </section>
-
-        <section className="today-card today-card-wide" aria-labelledby="today-checkins-title">
-          <div className="today-card-head">
-            <div>
-              <p className="today-kicker">Nhắc việc chủ động</p>
-              <h2 id="today-checkins-title">Cần check-in</h2>
-            </div>
-            <div className="today-card-tools">
-              <span className="today-count">
-                {checkInsEnabled ? String(pendingCheckIns.length) : 'Tắt'}
-              </span>
-              {checkInsEnabled && !checkInLoading && !checkInFailed && (
-                <button
-                  type="button"
-                  className="btn btn-small"
-                  disabled={busyToggle}
-                  onClick={() => toggleCheckIns(false)}
-                >
-                  {busyToggle ? 'Đang tắt…' : 'Tắt nhắc việc'}
-                </button>
-              )}
-            </div>
-          </div>
-          <p className="muted small">
-            Chỉ nhắc khi Nexa đang mở — kể cả khi cửa sổ đang ẩn xuống khay hệ thống. Đóng Nexa là
-            dừng hẳn: không có tiến trình nền nào nhắc thay. Thông báo hệ thống là tuỳ chọn riêng
-            trong Cài đặt và mặc định tắt.
-          </p>
-          {checkInLoading ? (
-            <LoadingSkeleton label="Đang tải check-in…" rows={2} />
-          ) : checkInFailed ? (
-            <InlineError
-              title="Không tải được danh sách check-in."
-              onRetry={() => void loadCheckIns()}
-            />
-          ) : !checkInsEnabled ? (
-            <div className="today-empty">
-              <p>
-                Nexa đang không nhắc việc chủ động. Bật nhắc việc để màn Hôm nay hiện các check-in
-                đến hạn.
-              </p>
-              <div className="actions">
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={busyToggle}
-                  onClick={() => toggleCheckIns(true)}
-                >
-                  {busyToggle ? 'Đang bật…' : 'Bật nhắc việc'}
-                </button>
-                <button type="button" className="btn" onClick={props.onOpenGoals}>
-                  Xem cam kết
-                </button>
-              </div>
-            </div>
-          ) : pendingCheckIns.length === 0 ? (
-            <div className="today-empty">
-              <p>Chưa có check-in nào cần chú ý ngay lúc này.</p>
-              <div className="actions">
-                <button type="button" className="btn" onClick={props.onOpenGoals}>
-                  Mở Mục tiêu
-                </button>
-              </div>
-            </div>
-          ) : (
-            <ul className="today-checkins" aria-label="Check-in cần chú ý">
-              {pendingCheckIns.map((suggestion) => {
-                const busy = busyCheckInId === suggestion.id
-                const linkedCaseId = baEnabled
-                  ? (caseIdByCommitment.get(suggestion.commitmentId) ?? null)
-                  : null
-                const selectedSnooze = snoozeMinutesById[suggestion.id] ?? 60
-                return (
-                  <li key={suggestion.id} className="today-checkin-item">
-                    <div className="today-checkin-copy">
-                      <div className="goal-tags">
-                        <span className="commitment-attention attention-soon">
-                          {suggestion.triggerKind === 'due' ? 'Đến hạn' : 'Check-in'}
-                        </span>
-                      </div>
-                      <strong>{suggestion.title}</strong>
-                      <p className="muted small">
-                        {describeCheckInReason(suggestion.triggerKind, suggestion.triggerAt)}
-                      </p>
-                      <p className="today-checkin-next">
-                        {suggestion.nextAction ?? 'Chưa có bước tiếp theo cho cam kết này.'}
-                      </p>
-                    </div>
-                    <div className="today-checkin-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busy}
-                        onClick={() => respondToCheckIn(suggestion, 'acted')}
-                      >
-                        {busy ? 'Đang cập nhật…' : 'Thực hiện'}
-                      </button>
-                      <div className="today-snooze-row">
-                        <label className="field">
-                          <span>Nhắc lại sau</span>
-                          <select
-                            className="input"
-                            value={selectedSnooze}
-                            disabled={busy}
-                            onChange={(event) =>
-                              setSnoozeMinutesById((current) => ({
-                                ...current,
-                                [suggestion.id]: Number(event.target.value) as 60 | 1440 | 10080,
-                              }))
-                            }
-                          >
-                            {SNOOZE_OPTIONS.map((option) => (
-                              <option key={option.value} value={option.value}>
-                                {option.label}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={busy}
-                          onClick={() => respondToCheckIn(suggestion, 'snoozed')}
-                        >
-                          Nhắc lại sau
-                        </button>
-                      </div>
-                      <div className="today-inline-actions">
-                        {linkedCaseId !== null && (
-                          // Chỉ điều hướng: không phản hồi check-in, không đổi cam kết.
-                          <button
-                            type="button"
-                            className="btn"
-                            disabled={busy}
-                            onClick={() => props.onOpenCase(linkedCaseId, scrollTop())}
-                          >
-                            Mở hồ sơ liên quan
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={busy}
-                          onClick={() => respondToCheckIn(suggestion, 'dismissed')}
-                        >
-                          Bỏ qua
-                        </button>
-                        <button
-                          type="button"
-                          className="btn"
-                          disabled={busy}
-                          onClick={() => respondToCheckIn(suggestion, 'muted')}
-                        >
-                          Không nhắc việc này nữa
-                        </button>
-                      </div>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </section>
+          </section>
+        )}
 
         <section className="today-card" aria-labelledby="today-goals-title">
           <div className="today-card-head">
@@ -760,6 +632,50 @@ export function TodayView(props: {
           </button>
         </section>
       </div>
+
+      {placement === 'compact' && (
+        <section className="today-checkin-compact" aria-labelledby="today-checkins-compact-title">
+          <h2 id="today-checkins-compact-title">Nhắc việc</h2>
+          {checkInLoading ? (
+            <LoadingSkeleton label="Đang tải check-in…" rows={1} />
+          ) : (
+            <>
+              <p>
+                {checkInsEnabled
+                  ? 'Chưa có check-in nào cần chú ý ngay lúc này.'
+                  : 'Nexa đang không nhắc việc chủ động.'}
+              </p>
+              <p className="muted small">{CHECK_IN_LIFECYCLE_NOTE}</p>
+              <div className="actions">
+                {checkInsEnabled ? (
+                  <>
+                    <button type="button" className="btn btn-small" onClick={props.onOpenGoals}>
+                      Mở Mục tiêu
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={busyToggle}
+                      onClick={() => toggleCheckIns(false)}
+                    >
+                      {busyToggle ? 'Đang tắt…' : 'Tắt nhắc việc'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    disabled={busyToggle}
+                    onClick={() => toggleCheckIns(true)}
+                  >
+                    {busyToggle ? 'Đang bật…' : 'Bật nhắc việc'}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
     </section>
   )
 }
@@ -790,13 +706,4 @@ function BriefingCaseLink(props: {
       Mở hồ sơ “{linked.title}”
     </button>
   )
-}
-
-function formatRelativeDate(iso: string): string {
-  const date = new Date(iso)
-  const now = new Date()
-  if (date.toDateString() === now.toDateString()) {
-    return `hôm nay lúc ${date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}`
-  }
-  return date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
 }

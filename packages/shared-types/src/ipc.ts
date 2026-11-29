@@ -502,6 +502,18 @@ export const baDocumentSuggestWordingSchema = z.object({
  * Từng finding một, không có "áp dụng tất cả": review không tự sửa tài liệu, và một nút gộp mọi
  * thay đổi lại thành một cú bấm chính là cách biến nó thành tự sửa (D2).
  */
+/**
+ * Hình dạng sơ đồ do `landscapeSchema` của `@nexa/ba-kit` quyết định; `shared-types` không phụ thuộc
+ * `ba-kit`, nên ở đây chỉ chặn kích thước và main parse lại trước khi lưu.
+ */
+export const baLandscapeSaveSchema = z.object({
+  landscape: z.object({
+    nodes: z.array(z.unknown()).max(1_000),
+    edges: z.array(z.unknown()).max(1_000),
+    flows: z.array(z.unknown()).max(1_000),
+  }),
+})
+
 export const baDocumentApplyFindingSchema = z.object({
   id: z.string().uuid(),
   itemId: z.string().trim().min(1).max(64),
@@ -702,6 +714,8 @@ export const IPC_SCHEMAS = {
   'ba:checklist:read': bankChecklistRefSchema,
   'ba:checklist:ingest': bankChecklistIngestSchema,
   'ba:checklist:review': bankChecklistRefSchema,
+  'ba:landscape:get': emptySchema,
+  'ba:landscape:save': baLandscapeSaveSchema,
 
   'briefing:get': briefingGetSchema,
   'briefing:refresh': briefingRefreshSchema,

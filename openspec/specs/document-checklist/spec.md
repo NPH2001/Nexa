@@ -1,5 +1,8 @@
-## ADDED Requirements
+# document-checklist Specification
 
+## Purpose
+TBD - created by archiving change add-bank-document-checklists. Update Purpose after archive.
+## Requirements
 ### Requirement: Versioned checklist result
 
 The system SHALL evaluate a case with a pinned checklist template and rule-pack version. Each
@@ -35,3 +38,9 @@ file names and findings SHALL NOT be written to logs.
 
 The system SHALL persist encrypted extracted evidence and safe metadata but SHALL NOT persist a
 copy of the selected file, its path or extracted raw text.
+
+#### Scenario: Document is reviewed
+
+- **WHEN** a selected file is extracted and its checklist result is saved
+- **THEN** storage contains only the encrypted evidence and safe metadata, not the file bytes, its path or the raw extracted text
+

@@ -993,6 +993,25 @@ export const MIGRATIONS: readonly Migration[] = [
       DROP TABLE _mig15d_credential_refs;
     `,
   },
+  {
+    version: 16,
+    name: 'ba-landscapes',
+    /**
+     * Sơ đồ kiến trúc hệ thống (openspec `add-system-landscape-simulator`, L3): một hàng mỗi
+     * profile, cả sơ đồ nằm trong `payload_ciphertext`. Sơ đồ luôn được đọc và ghi trọn, nên không
+     * tách bảng node/cạnh/luồng.
+     */
+    up: `
+      CREATE TABLE ba_landscapes (
+        profile_id         TEXT PRIMARY KEY REFERENCES profiles(id) ON DELETE CASCADE,
+        payload_ciphertext TEXT NOT NULL,
+        updated_at         TEXT NOT NULL
+      );
+    `,
+    down: `
+      DROP TABLE IF EXISTS ba_landscapes;
+    `,
+  },
 ]
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

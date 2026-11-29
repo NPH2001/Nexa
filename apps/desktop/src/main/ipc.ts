@@ -25,6 +25,7 @@ import {
   renderMermaid,
   summarizeModel,
   analyzeSimilarity,
+  landscapeSchema,
 } from '@nexa/ba-kit'
 import type { ChatController } from './chat-controller.js'
 import type { NexaServices } from './services.js'
@@ -1022,6 +1023,22 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
         subjectId: item.id,
       })
       return { reviewId: result.reviewId, ...result.report }
+    },
+    'ba:landscape:get': () => {
+      requireBa()
+      return services.baLandscapes.get(services.profileId)
+    },
+    'ba:landscape:save': (input) => {
+      requireBa()
+      // Renderer đã validate bằng cùng schema, nhưng renderer không đáng tin (§5.3).
+      const parsed = landscapeSchema.safeParse(input.landscape)
+      if (!parsed.success) {
+        throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
+          safeDetail: `invalid landscape: ${parsed.error.issues[0]?.message ?? 'unknown'}`,
+        })
+      }
+      services.baLandscapes.save(services.profileId, parsed.data)
+      return parsed.data
     },
     'ba:document:setTemplate': (input) => {
       requireBaDocumentForCurrentProfile(input.id)

@@ -42,6 +42,11 @@ export default tseslint.config(
                 'Renderer must use the explicit @nexa/shared-types/renderer boundary entrypoint.',
             },
             {
+              regex: '^@nexa/ba-kit$',
+              message:
+                'Renderer must use the Zod-free @nexa/ba-kit/landscape entrypoint; schemas run in main.',
+            },
+            {
               group: ['**/main/**', '@nexa/security', '@nexa/local-store', '@nexa/llm-client'],
               message:
                 'Renderer must not import main-process code (§13.1). Go through the preload IPC bridge.',

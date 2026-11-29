@@ -159,7 +159,7 @@ export function ActivityTimelineView(props: {
     <section className="activity-page" aria-labelledby="activity-title">
       <header className="activity-header">
         <div>
-          <p className="today-eyebrow">Dấu vết tác tử</p>
+          <p className="today-eyebrow">Nexa đã làm gì</p>
           <h1 id="activity-title">Hoạt động</h1>
           <p className="muted">
             Dòng thời gian này chỉ hiện thông tin tóm tắt an toàn: không có mật khẩu, khoá truy cập,

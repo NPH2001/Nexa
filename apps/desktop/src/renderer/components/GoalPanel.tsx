@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type {
   CheckInSuggestion,
   Commitment,
@@ -11,15 +11,18 @@ import { CommitmentEditor, type CaseOption } from './CommitmentEditor.js'
 import { DestructiveActionDialog } from './DestructiveActionDialog.js'
 import { EmptyState, InlineError, LoadingSkeleton } from './StateBlocks.js'
 import type { Toast } from './Toasts.js'
+import { UiIcon } from './UiIcon.js'
 import {
   COMMITMENT_STATUS_LABELS,
   draftFromCommitment,
   draftToPayload,
   emptyCommitmentDraft,
-  formatCommitmentDate,
+  commitmentMetaItems,
   getCommitmentAttention,
   type CommitmentDraft,
 } from './commitment-ui.js'
+import { editorOpen, showEditorToggle } from './editor-disclosure-ui.js'
+import { useFocusAfterSave } from './useFocusAfterSave.js'
 
 export function GoalPanel(props: {
   conversations: readonly Conversation[]
@@ -46,7 +49,9 @@ export function GoalPanel(props: {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
+  const [editorRequested, setEditorRequested] = useState(false)
   const titleRef = useRef<HTMLInputElement | null>(null)
+  const focusAfterSave = useFocusAfterSave(commitments)
 
   const activeCommitments = commitments.filter((item) => item.status !== 'completed')
   const completedCommitments = commitments.filter((item) => item.status === 'completed')
@@ -57,6 +62,17 @@ export function GoalPanel(props: {
     !loading &&
     !loadError &&
     !commitments.some((item) => item.id === props.focusCommitmentId)
+  const disclosure = {
+    listEmpty: activeCommitments.length === 0,
+    // Tải lỗi thì chưa biết danh sách có trống không: đừng tự mở form.
+    loading: loading || loadError,
+  }
+  const formOpen = editorOpen({
+    ...disclosure,
+    requested: editorRequested,
+    editing: editingId !== null,
+  })
+  const showToggle = showEditorToggle(disclosure) && editingId === null
   const mutedCommitmentIds = new Set(
     checkIns.filter((item) => item.state === 'muted').map((item) => item.commitmentId),
   )
@@ -116,8 +132,8 @@ export function GoalPanel(props: {
   }, [reload, baEnabled])
 
   useEffect(() => {
-    if (editingId !== null) titleRef.current?.focus()
-  }, [editingId])
+    if (editingId !== null || editorRequested) titleRef.current?.focus()
+  }, [editingId, editorRequested])
 
   const resetForm = (): void => {
     setDraft(emptyCommitmentDraft())
@@ -147,8 +163,10 @@ export function GoalPanel(props: {
             targetId === null
               ? api.commitments.create(payload)
               : api.commitments.update(targetId, payload),
-          onCommitted: () => {
+          onCommitted: (saved) => {
             resetForm()
+            setEditorRequested(false)
+            focusAfterSave(`commitment-${saved.id}`)
             props.onToast({
               kind: 'success',
               title: targetId === null ? 'Đã tạo cam kết.' : 'Đã cập nhật cam kết.',
@@ -259,16 +277,29 @@ export function GoalPanel(props: {
     <div className="goals-page">
       <header className="goals-header">
         <div>
-          <p className="today-eyebrow">Continuity có chủ đích</p>
+          <p className="today-eyebrow">Việc bạn đã cam kết</p>
           <h1>Mục tiêu &amp; cam kết</h1>
           <p className="muted">
             Nexa chỉ theo dõi những cam kết bạn tự tạo. Trò chuyện và ghi nhớ không tự biến thành
             nghĩa vụ.
           </p>
         </div>
-        <div className="goal-stats" aria-label="Thống kê cam kết">
-          <span className="tag">{String(activeCommitments.length)} đang theo</span>
-          <span className="tag">{String(completedCommitments.length)} hoàn thành</span>
+        <div className="goals-header-side">
+          <div className="goal-stats" aria-label="Thống kê cam kết">
+            <span className="tag">{String(activeCommitments.length)} đang theo</span>
+            <span className="tag">{String(completedCommitments.length)} hoàn thành</span>
+          </div>
+          {showToggle && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              aria-expanded={formOpen}
+              aria-controls="goal-editor"
+              onClick={() => setEditorRequested((open) => !open)}
+            >
+              Tạo cam kết mới
+            </button>
+          )}
         </div>
       </header>
 
@@ -294,25 +325,27 @@ export function GoalPanel(props: {
         </section>
       )}
 
-      <section className="panel goal-editor" aria-labelledby="goal-editor-title">
-        <h2 id="goal-editor-title">{editingId === null ? 'Tạo cam kết mới' : 'Sửa cam kết'}</h2>
-        <CommitmentEditor
-          key={editorKey}
-          idPrefix="goal"
-          draft={draft}
-          onChange={setDraft}
-          conversations={props.conversations}
-          cases={props.baEnabled ? cases : null}
-          {...(editingId === null ? {} : { previousCaseId: editingCaseId })}
-          titleRef={titleRef}
-          submitLabel={editingId === null ? 'Tạo cam kết' : 'Lưu thay đổi'}
-          busyLabel={editingId === null ? 'Đang tạo…' : 'Đang cập nhật…'}
-          saving={busyAction === 'create' || busyAction?.startsWith('save:') === true}
-          disabled={busyAction !== null}
-          onSubmit={submit}
-          {...(editingId === null ? {} : { onCancel: resetForm, cancelLabel: 'Huỷ sửa' })}
-        />
-      </section>
+      {formOpen && (
+        <section id="goal-editor" className="panel goal-editor" aria-labelledby="goal-editor-title">
+          <h2 id="goal-editor-title">{editingId === null ? 'Tạo cam kết mới' : 'Sửa cam kết'}</h2>
+          <CommitmentEditor
+            key={editorKey}
+            idPrefix="goal"
+            draft={draft}
+            onChange={setDraft}
+            conversations={props.conversations}
+            cases={props.baEnabled ? cases : null}
+            {...(editingId === null ? {} : { previousCaseId: editingCaseId })}
+            titleRef={titleRef}
+            submitLabel={editingId === null ? 'Tạo cam kết' : 'Lưu thay đổi'}
+            busyLabel={editingId === null ? 'Đang tạo…' : 'Đang cập nhật…'}
+            saving={busyAction === 'create' || busyAction?.startsWith('save:') === true}
+            disabled={busyAction !== null}
+            onSubmit={submit}
+            {...(editingId === null ? {} : { onCancel: resetForm, cancelLabel: 'Huỷ sửa' })}
+          />
+        </section>
+      )}
 
       {loading ? (
         <section className="panel">
@@ -331,15 +364,6 @@ export function GoalPanel(props: {
           <CommitmentSection
             title="Đang theo dõi"
             empty="Chưa có cam kết nào. Hãy bắt đầu bằng một kết quả bạn thật sự muốn tiếp tục qua nhiều phiên làm việc."
-            emptyAction={{
-              // Không dùng "Tạo cam kết…": trùng tên với nút gửi form, trình đọc màn hình đọc
-              // hai nút y hệt nhau.
-              label: 'Viết cam kết đầu tiên',
-              onClick: () => {
-                titleRef.current?.scrollIntoView({ block: 'center' })
-                titleRef.current?.focus()
-              },
-            }}
             items={activeCommitments}
             mutedCommitmentIds={mutedCommitmentIds}
             conversations={conversationMap}
@@ -355,6 +379,7 @@ export function GoalPanel(props: {
           />
           <CommitmentSection
             title="Đã hoàn thành"
+            collapsible
             empty="Chưa có cam kết hoàn thành."
             items={completedCommitments}
             mutedCommitmentIds={mutedCommitmentIds}
@@ -388,8 +413,9 @@ export function GoalPanel(props: {
 
 function CommitmentSection(props: {
   title: string
+  /** Thu gọn mặc định, kèm số lượng; tự mở khi cam kết đang được điều hướng tới nằm trong đó. */
+  collapsible?: boolean
   empty: string
-  emptyAction?: { label: string; onClick: () => void }
   items: readonly Commitment[]
   mutedCommitmentIds: ReadonlySet<string>
   conversations: ReadonlyMap<string, Conversation>
@@ -404,15 +430,38 @@ function CommitmentSection(props: {
   onUnmute: (commitment: Commitment) => void
   onOpenConversation: (id: string) => void
 }): React.JSX.Element {
+  const containsFocus = props.items.some((item) => item.id === props.focusCommitmentId)
+  // Chỉ xét lúc dựng: điều hướng tới Mục tiêu luôn dựng màn mới, và thẻ phải có mặt ngay lần render
+  // đầu để Mục tiêu cuộn tới. Hoàn thành một cam kết sau đó không được tự mở mục này.
+  const [expanded, setExpanded] = useState(containsFocus)
+  const listId = useId()
+  const collapsible = props.collapsible === true && props.items.length > 0
+  const showList = !collapsible || expanded
+
   return (
     <section className="panel goal-section">
-      <h2>{props.title}</h2>
-      {props.items.length === 0 ? (
-        <EmptyState action={props.emptyAction}>
+      {collapsible ? (
+        <h2>
+          <button
+            type="button"
+            className="section-toggle"
+            aria-expanded={expanded}
+            aria-controls={listId}
+            onClick={() => setExpanded((open) => !open)}
+          >
+            <UiIcon name="chevron" size={18} />
+            {props.title} ({String(props.items.length)})
+          </button>
+        </h2>
+      ) : (
+        <h2>{props.title}</h2>
+      )}
+      {!showList ? null : props.items.length === 0 ? (
+        <EmptyState>
           <p className="small">{props.empty}</p>
         </EmptyState>
       ) : (
-        <ul className="goal-list" aria-label={props.title}>
+        <ul id={listId} className="goal-list" aria-label={props.title}>
           {props.items.map((commitment) => {
             const attention = getCommitmentAttention(commitment)
             const source =
@@ -424,6 +473,7 @@ function CommitmentSection(props: {
               <li
                 key={commitment.id}
                 id={`commitment-${commitment.id}`}
+                tabIndex={-1}
                 className={`goal-card ${props.focusCommitmentId === commitment.id ? 'goal-card-focus' : ''}`}
               >
                 <div className="goal-card-head">
@@ -506,52 +556,37 @@ function CommitmentSection(props: {
                   </p>
                 )}
 
-                <dl className="goal-meta">
-                  <div>
-                    <dt>Hạn</dt>
-                    <dd>{formatCommitmentDate(commitment.dueAt)}</dd>
-                  </div>
-                  <div>
-                    <dt>Check-in</dt>
-                    <dd>{formatCommitmentDate(commitment.checkInAt)}</dd>
-                  </div>
-                  <div>
-                    <dt>Nguồn</dt>
-                    <dd>
-                      {commitment.sourceConversationId === null ? (
-                        'Không gắn hội thoại'
-                      ) : source === null ? (
-                        'Hội thoại nguồn đã bị xoá'
+                <p className="goal-meta-line muted small">
+                  {commitmentMetaItems(commitment, {
+                    sourceTitle: source?.title ?? null,
+                    caseTitle:
+                      props.caseTitles !== null && commitment.caseId !== null
+                        ? (props.caseTitles.get(commitment.caseId) ?? 'Mở hồ sơ liên kết')
+                        : null,
+                  }).map((item) => (
+                    <span key={item.key} className="goal-meta-item">
+                      {item.key === 'source' && item.conversationId !== null ? (
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => props.onOpenConversation(item.conversationId as string)}
+                        >
+                          {item.text}
+                        </button>
+                      ) : item.key === 'case' ? (
+                        <button
+                          type="button"
+                          className="link"
+                          onClick={() => props.onOpenCase(item.caseId)}
+                        >
+                          {item.text}
+                        </button>
                       ) : (
-                        <button
-                          type="button"
-                          className="link"
-                          onClick={() => props.onOpenConversation(source.id)}
-                        >
-                          {source.title}
-                        </button>
+                        item.text
                       )}
-                    </dd>
-                  </div>
-                  {props.caseTitles !== null && commitment.caseId !== null && (
-                    <div>
-                      <dt>Hồ sơ</dt>
-                      <dd>
-                        <button
-                          type="button"
-                          className="link"
-                          onClick={() => props.onOpenCase(commitment.caseId as string)}
-                        >
-                          {props.caseTitles.get(commitment.caseId) ?? 'Mở hồ sơ liên kết'}
-                        </button>
-                      </dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>Cập nhật</dt>
-                    <dd>{formatCommitmentDate(commitment.updatedAt)}</dd>
-                  </div>
-                </dl>
+                    </span>
+                  ))}
+                </p>
               </li>
             )
           })}

@@ -6,7 +6,11 @@ import { commitThenRefresh } from '../committed-mutation.js'
 import { DestructiveActionDialog } from './DestructiveActionDialog.js'
 import { EmptyState, InlineError, LoadingSkeleton } from './StateBlocks.js'
 import type { Toast } from './Toasts.js'
+import { UiIcon } from './UiIcon.js'
+import { editorOpen, showEditorToggle } from './editor-disclosure-ui.js'
+import { useFocusAfterSave } from './useFocusAfterSave.js'
 import {
+  AGENT_ICON_VIEW,
   AGENT_INSTRUCTIONS_LIMIT,
   AGENT_NAME_LIMIT,
   TOOL_CEILING_LABELS,
@@ -42,11 +46,21 @@ export function AgentsView(props: {
   const [loadError, setLoadError] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
   const [nameTouched, setNameTouched] = useState(false)
+  const [editorRequested, setEditorRequested] = useState(false)
   const nameRef = useRef<HTMLInputElement | null>(null)
+  const focusAfterSave = useFocusAfterSave(agents)
 
   const validation = validateAgentDraft(draft)
   const activeAgents = agents.filter((agent) => !agent.archived)
   const archivedAgents = agents.filter((agent) => agent.archived)
+  // Agent đã lưu trữ không tính: người dùng vẫn cần tạo agent đang dùng đầu tiên.
+  const disclosure = { listEmpty: activeAgents.length === 0, loading: loading || loadError }
+  const formOpen = editorOpen({
+    ...disclosure,
+    requested: editorRequested,
+    editing: editingId !== null,
+  })
+  const showToggle = showEditorToggle(disclosure) && editingId === null
 
   const modelChoices = [
     ...props.models.map((model) => ({
@@ -78,8 +92,8 @@ export function AgentsView(props: {
   }, [reload, onError])
 
   useEffect(() => {
-    if (editingId !== null) nameRef.current?.focus()
-  }, [editingId])
+    if (editingId !== null || editorRequested) nameRef.current?.focus()
+  }, [editingId, editorRequested])
 
   const resetForm = (): void => {
     setDraft(emptyAgentDraft())
@@ -93,11 +107,11 @@ export function AgentsView(props: {
     setDraft(agentToDraft(agent))
   }
 
-  const runMutation = (
+  const runMutation = <T,>(
     key: string,
     options: {
-      commit: () => Promise<unknown>
-      onCommitted: () => void
+      commit: () => Promise<T>
+      onCommitted: (result: T) => void
       committedToast: string
       failureMessage: string
     },
@@ -107,8 +121,8 @@ export function AgentsView(props: {
       try {
         await commitThenRefresh({
           commit: options.commit,
-          onCommitted: () => {
-            options.onCommitted()
+          onCommitted: (result) => {
+            options.onCommitted(result)
             onToast({ kind: 'success', title: options.committedToast })
           },
           refresh: reload,
@@ -134,7 +148,11 @@ export function AgentsView(props: {
     runMutation('save', {
       commit: () =>
         target === null ? api.agents.create(payload) : api.agents.update(target, payload),
-      onCommitted: resetForm,
+      onCommitted: (saved) => {
+        resetForm()
+        setEditorRequested(false)
+        focusAfterSave(`agent-${saved.id}`)
+      },
       committedToast: target === null ? 'Đã tạo agent.' : 'Đã lưu agent.',
       failureMessage: target === null ? 'Không tạo được agent.' : 'Không lưu được agent.',
     })
@@ -171,172 +189,193 @@ export function AgentsView(props: {
     <div className="goals-page">
       <header className="goals-header">
         <div>
-          <p className="today-eyebrow">Tuỳ biến có kiểm soát</p>
+          <p className="today-eyebrow">Trợ lý theo vai trò</p>
           <h1>Agent</h1>
           <p className="muted">
             Tạo agent với vai trò và phạm vi công cụ riêng. Agent chỉ thu hẹp những gì Nexa được
             dùng, không bao giờ cấp thêm quyền; thao tác ghi vẫn luôn cần bạn xác nhận.
           </p>
         </div>
-        <div className="goal-stats" aria-label="Thống kê agent">
-          <span className="tag">{String(activeAgents.length)} đang dùng</span>
-          <span className="tag">{String(archivedAgents.length)} lưu trữ</span>
-        </div>
-      </header>
-
-      <section className="panel goal-editor" aria-labelledby="agent-editor-title">
-        <h2 id="agent-editor-title">{editingId === null ? 'Tạo agent mới' : 'Sửa agent'}</h2>
-        <div className="goal-form">
-          <label className="field goal-form-full">
-            <span>
-              Tên ({String(draft.name.length)}/{String(AGENT_NAME_LIMIT)})
-            </span>
-            <input
-              ref={nameRef}
-              className="input"
-              maxLength={AGENT_NAME_LIMIT}
-              value={draft.name}
-              placeholder="Ví dụ: Trợ lý BA, Người rà soát tài liệu"
-              onBlur={() => setNameTouched(true)}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, name: event.target.value }))
-              }
-            />
-          </label>
-
-          <fieldset className="field goal-form-full">
-            <legend>Biểu tượng</legend>
-            <div className="agent-icons" role="radiogroup" aria-label="Biểu tượng agent">
-              {AGENT_ICONS.map((icon) => (
-                <button
-                  key={icon}
-                  type="button"
-                  role="radio"
-                  aria-checked={draft.icon === icon}
-                  className={`btn btn-small ${draft.icon === icon ? 'btn-active' : ''}`}
-                  onClick={() => setDraft((current) => ({ ...current, icon }))}
-                >
-                  {icon}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-
-          <label className="field goal-form-full">
-            <span>
-              Hướng dẫn ({String(draft.instructions.length)}/{String(AGENT_INSTRUCTIONS_LIMIT)})
-            </span>
-            <textarea
-              className="input goal-next-action"
-              maxLength={AGENT_INSTRUCTIONS_LIMIT}
-              rows={5}
-              value={draft.instructions}
-              placeholder="Ví dụ: Luôn trả lời bằng bảng và nêu rõ nguồn trích dẫn."
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, instructions: event.target.value }))
-              }
-            />
-            <span className="muted small">
-              Hướng dẫn được thêm vào sau các nguyên tắc an toàn của Nexa, không thay thế chúng.
-            </span>
-          </label>
-
-          <label className="field">
-            <span>Phạm vi công cụ tối đa</span>
-            <select
-              className="input"
-              value={draft.toolCeiling}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  toolCeiling: event.target.value as AgentDraft['toolCeiling'],
-                }))
-              }
+        <div className="goals-header-side">
+          <div className="goal-stats" aria-label="Thống kê agent">
+            <span className="tag">{String(activeAgents.length)} đang dùng</span>
+            <span className="tag">{String(archivedAgents.length)} lưu trữ</span>
+          </div>
+          {showToggle && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              aria-expanded={formOpen}
+              aria-controls="agent-editor"
+              onClick={() => setEditorRequested((open) => !open)}
             >
-              {TOOL_CEILING_OPTIONS.map((ceiling) => (
-                <option key={ceiling} value={ceiling}>
-                  {TOOL_CEILING_LABELS[ceiling]}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="field">
-            <span>Model mặc định</span>
-            <select
-              className="input"
-              value={draft.modelKey}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, modelKey: event.target.value }))
-              }
-            >
-              <option value="">Không đặt (dùng model của hội thoại)</option>
-              {draftModelMissing && (
-                <option value={draft.modelKey} disabled>
-                  Model không còn khả dụng
-                </option>
-              )}
-              {modelChoices.map((choice) => (
-                <option key={choice.key} value={choice.key}>
-                  {choice.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <fieldset className="field goal-form-full">
-            <legend>Nhóm công cụ cục bộ</legend>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={draft.commitments}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, commitments: event.target.checked }))
-                }
-              />
-              <span>Đề xuất cam kết</span>
-            </label>
-            <label className="checkbox">
-              <input
-                type="checkbox"
-                checked={draft.baWorkbench}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, baWorkbench: event.target.checked }))
-                }
-              />
-              <span>Công cụ Nghiệp vụ (BA)</span>
-            </label>
-            <span className="muted small">
-              Chỉ có tác dụng khi tính năng tương ứng đã được bật trong Cài đặt.
-            </span>
-          </fieldset>
-
-          {showNameError && <p className="error-inline goal-form-full">{validation}</p>}
-
-          {shouldWarnExternalInstructions(draft) && (
-            <p className="state-text goal-form-full" role="note">
-              Model này nằm ngoài tổ chức: hướng dẫn của agent sẽ được gửi đi cùng mỗi câu hỏi. Đừng
-              đưa dữ liệu nhạy cảm vào hướng dẫn.
-            </p>
-          )}
-        </div>
-
-        <div className="actions goal-form-full">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={saving || validation !== null}
-            onClick={save}
-          >
-            {saving ? 'Đang lưu…' : editingId === null ? 'Tạo agent' : 'Lưu thay đổi'}
-          </button>
-          {editingId !== null && (
-            <button type="button" className="btn" disabled={saving} onClick={resetForm}>
-              Huỷ sửa
+              Tạo agent mới
             </button>
           )}
         </div>
-      </section>
+      </header>
+
+      {formOpen && (
+        <section
+          id="agent-editor"
+          className="panel goal-editor"
+          aria-labelledby="agent-editor-title"
+        >
+          <h2 id="agent-editor-title">{editingId === null ? 'Tạo agent mới' : 'Sửa agent'}</h2>
+          <div className="goal-form">
+            <label className="field goal-form-full">
+              <span>
+                Tên ({String(draft.name.length)}/{String(AGENT_NAME_LIMIT)})
+              </span>
+              <input
+                ref={nameRef}
+                className="input"
+                maxLength={AGENT_NAME_LIMIT}
+                value={draft.name}
+                placeholder="Ví dụ: Trợ lý BA, Người rà soát tài liệu"
+                onBlur={() => setNameTouched(true)}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, name: event.target.value }))
+                }
+              />
+            </label>
+
+            <fieldset className="field goal-form-full">
+              <legend>Biểu tượng</legend>
+              <div className="agent-icons" role="radiogroup" aria-label="Biểu tượng agent">
+                {AGENT_ICONS.map((icon) => (
+                  <button
+                    key={icon}
+                    type="button"
+                    role="radio"
+                    aria-checked={draft.icon === icon}
+                    aria-label={AGENT_ICON_VIEW[icon].label}
+                    title={AGENT_ICON_VIEW[icon].label}
+                    className={`btn btn-small ${draft.icon === icon ? 'btn-active' : ''}`}
+                    onClick={() => setDraft((current) => ({ ...current, icon }))}
+                  >
+                    <UiIcon name={AGENT_ICON_VIEW[icon].icon} size={18} />
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+
+            <label className="field goal-form-full">
+              <span>
+                Hướng dẫn ({String(draft.instructions.length)}/{String(AGENT_INSTRUCTIONS_LIMIT)})
+              </span>
+              <textarea
+                className="input goal-next-action"
+                maxLength={AGENT_INSTRUCTIONS_LIMIT}
+                rows={5}
+                value={draft.instructions}
+                placeholder="Ví dụ: Luôn trả lời bằng bảng và nêu rõ nguồn trích dẫn."
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, instructions: event.target.value }))
+                }
+              />
+              <span className="muted small">
+                Hướng dẫn được thêm vào sau các nguyên tắc an toàn của Nexa, không thay thế chúng.
+              </span>
+            </label>
+
+            <label className="field">
+              <span>Phạm vi công cụ tối đa</span>
+              <select
+                className="input"
+                value={draft.toolCeiling}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    toolCeiling: event.target.value as AgentDraft['toolCeiling'],
+                  }))
+                }
+              >
+                {TOOL_CEILING_OPTIONS.map((ceiling) => (
+                  <option key={ceiling} value={ceiling}>
+                    {TOOL_CEILING_LABELS[ceiling]}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              <span>Model mặc định</span>
+              <select
+                className="input"
+                value={draft.modelKey}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, modelKey: event.target.value }))
+                }
+              >
+                <option value="">Không đặt (dùng model của hội thoại)</option>
+                {draftModelMissing && (
+                  <option value={draft.modelKey} disabled>
+                    Model không còn khả dụng
+                  </option>
+                )}
+                {modelChoices.map((choice) => (
+                  <option key={choice.key} value={choice.key}>
+                    {choice.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <fieldset className="field goal-form-full">
+              <legend>Nhóm công cụ cục bộ</legend>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.commitments}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, commitments: event.target.checked }))
+                  }
+                />
+                <span>Đề xuất cam kết</span>
+              </label>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.baWorkbench}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, baWorkbench: event.target.checked }))
+                  }
+                />
+                <span>Công cụ Nghiệp vụ (BA)</span>
+              </label>
+              <span className="muted small">
+                Chỉ có tác dụng khi tính năng tương ứng đã được bật trong Cài đặt.
+              </span>
+            </fieldset>
+
+            {showNameError && <p className="error-inline goal-form-full">{validation}</p>}
+
+            {shouldWarnExternalInstructions(draft) && (
+              <p className="state-text goal-form-full" role="note">
+                Model này nằm ngoài tổ chức: hướng dẫn của agent sẽ được gửi đi cùng mỗi câu hỏi.
+                Đừng đưa dữ liệu nhạy cảm vào hướng dẫn.
+              </p>
+            )}
+          </div>
+
+          <div className="actions goal-form-full">
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={saving || validation !== null}
+              onClick={save}
+            >
+              {saving ? 'Đang lưu…' : editingId === null ? 'Tạo agent' : 'Lưu thay đổi'}
+            </button>
+            {editingId !== null && (
+              <button type="button" className="btn" disabled={saving} onClick={resetForm}>
+                Huỷ sửa
+              </button>
+            )}
+          </div>
+        </section>
+      )}
 
       {loading ? (
         <LoadingSkeleton label="Đang tải danh sách agent" variant="cards" />
@@ -410,11 +449,11 @@ function AgentList(props: {
       ) : (
         <ul className="goal-list" aria-label={props.title}>
           {props.agents.map((agent) => (
-            <li key={agent.id} className="goal-card">
+            <li key={agent.id} id={`agent-${agent.id}`} tabIndex={-1} className="goal-card">
               <div className="goal-card-head">
                 <div className="goal-title-wrap">
-                  <h3>
-                    <span aria-hidden="true">{agent.icon}</span> {agent.name}
+                  <h3 className="agent-title">
+                    <UiIcon name={AGENT_ICON_VIEW[agent.icon].icon} size={18} /> {agent.name}
                   </h3>
                   <p className="muted small">{describeToolCeiling(agent.toolCeiling)}</p>
                 </div>

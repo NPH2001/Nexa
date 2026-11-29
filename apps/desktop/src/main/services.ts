@@ -23,6 +23,7 @@ import {
   AuditRepository,
   BaDocumentRepository,
   BaKnowledgeRepository,
+  BaLandscapeRepository,
   BaReviewRepository,
   BankChecklistRepository,
   CheckInRepository,
@@ -121,6 +122,7 @@ export interface NexaServices {
   readonly baDocuments: BaDocumentRepository
   readonly baExtraction: BaExtractionJob
   readonly baReviews: BaReviewRepository
+  readonly baLandscapes: BaLandscapeRepository
   readonly baReview: BaReviewService
   /** Mẫu tài liệu và rulebook validate do IT phân phối — chỉ đọc, nạp một lần lúc khởi động. */
   readonly baStandards: BaStandards
@@ -229,6 +231,7 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
   const baKnowledge = new BaKnowledgeRepository(store)
   const baDocuments = new BaDocumentRepository(store)
   const baReviews = new BaReviewRepository(store)
+  const baLandscapes = new BaLandscapeRepository(store)
   const bankChecklists = new BankChecklistRepository(store)
   const search = new ConversationSearch(store, conversations)
   const retention = new RetentionService(store, audit)
@@ -394,6 +397,7 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
     baKnowledge,
     baDocuments,
     baReviews,
+    baLandscapes,
     /**
      * Job trích xuất nhận model và LLM client qua closure vì cả hai chỉ tồn tại sau khi
      * `services` được dựng xong — cùng cách `connections.testAtlassian` đọc `services.mcp`.

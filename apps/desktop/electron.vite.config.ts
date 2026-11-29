@@ -48,6 +48,8 @@ const preloadAlias: Record<string, string> = {
 /** Renderer chỉ cần type và helper UI thuần; entry này cố ý không import Zod/schema IPC. */
 const rendererAlias: Record<string, string> = {
   '@nexa/shared-types/renderer': resolve(__dirname, '../../packages/shared-types/src/renderer.ts'),
+  // Hàm thuần của sơ đồ kiến trúc, không Zod (openspec add-system-landscape-simulator).
+  '@nexa/ba-kit/landscape': resolve(__dirname, '../../packages/ba-kit/src/landscape/index.ts'),
 }
 
 /**
@@ -105,7 +107,7 @@ export default defineConfig({
     root: resolve(__dirname, 'src/renderer'),
     plugins: [react()],
     resolve: {
-      // Renderer CHỈ được dùng shared-types. Mọi package khác chạm vào Node hoặc secret
+      // Renderer CHỈ được dùng shared-types (và entry không-Zod của sơ đồ kiến trúc). Mọi package khác chạm vào Node hoặc secret
       // (§13.1) — eslint chặn lúc lint, còn ở đây không khai alias để chặn cả lúc build.
       alias: rendererAlias,
     },

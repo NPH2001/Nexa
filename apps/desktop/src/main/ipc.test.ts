@@ -1653,3 +1653,64 @@ describe('IPC — cam kết gắn hồ sơ (connect-today-commitments-and-cases)
     expect(h.briefingInvalidate).toHaveBeenCalled()
   })
 })
+
+describe('IPC — sơ đồ kiến trúc (add-system-landscape-simulator)', () => {
+  const LANDSCAPE = {
+    nodes: [
+      { id: 'a', name: 'Core T24', group: 'core', description: '', x: 0, y: 0 },
+      { id: 'b', name: 'Napas', group: 'payment', description: '', x: 100, y: 0 },
+    ],
+    edges: [{ id: 'e', from: 'a', to: 'b', protocol: 'ISO 8583', description: '' }],
+    flows: [],
+  }
+
+  function withLandscapes(h: ReturnType<typeof registerHarness>, baWorkbench = true) {
+    const get = vi.fn(() => LANDSCAPE)
+    const save = vi.fn()
+    Object.assign(h.services, {
+      baLandscapes: { get, save },
+      settings: { get: () => ({ proactiveCheckInsEnabled: false, features: { baWorkbench } }) },
+    })
+    return { get, save }
+  }
+
+  it('đọc và lưu sơ đồ của profile hiện tại', async () => {
+    const h = registerHarness()
+    const repo = withLandscapes(h)
+
+    const read = await h.handlers.get('ba:landscape:get')?.({}, {})
+    const saved = await h.handlers.get('ba:landscape:save')?.({}, { landscape: LANDSCAPE })
+
+    expect(repo.get).toHaveBeenCalledWith('profile-test')
+    expect(read).toMatchObject({ data: LANDSCAPE })
+    expect(repo.save).toHaveBeenCalledWith('profile-test', LANDSCAPE)
+    expect(saved).toMatchObject({ data: LANDSCAPE })
+  })
+
+  it('từ chối sơ đồ có cạnh trỏ tới node không tồn tại và không ghi', async () => {
+    const h = registerHarness()
+    const repo = withLandscapes(h)
+    const broken = {
+      ...LANDSCAPE,
+      edges: [{ id: 'x', from: 'a', to: 'khong-co', protocol: '', description: '' }],
+    }
+
+    const result = await h.handlers.get('ba:landscape:save')?.({}, { landscape: broken })
+
+    expect(result).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(repo.save).not.toHaveBeenCalled()
+  })
+
+  it('cờ BA tắt: không đọc, không ghi', async () => {
+    const h = registerHarness()
+    const repo = withLandscapes(h, false)
+
+    const read = await h.handlers.get('ba:landscape:get')?.({}, {})
+    const saved = await h.handlers.get('ba:landscape:save')?.({}, { landscape: LANDSCAPE })
+
+    expect(read).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(saved).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(repo.get).not.toHaveBeenCalled()
+    expect(repo.save).not.toHaveBeenCalled()
+  })
+})

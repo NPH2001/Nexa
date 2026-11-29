@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Commitment } from '@nexa/shared-types/renderer'
 import {
+  commitmentMetaItems,
   dateTimeLocalToIso,
   describeCaseLinkChange,
   draftFromCommitment,
@@ -122,5 +123,51 @@ describe('bản nháp cam kết dùng chung (connect-today-commitments-and-cases
       open: [first, second],
       completed: [done],
     })
+  })
+})
+
+describe('commitmentMetaItems (list-first-editors D5)', () => {
+  const keys = (items: ReturnType<typeof commitmentMetaItems>) => items.map((item) => item.key)
+
+  it('chưa đặt gì ⇒ chỉ còn thời điểm cập nhật, không có "Không đặt"', () => {
+    const items = commitmentMetaItems(makeCommitment(), { sourceTitle: null, caseTitle: null })
+    expect(keys(items)).toEqual(['updated'])
+    expect(items.map((item) => item.text).join(' ')).not.toMatch(/Không đặt|Không gắn/)
+  })
+
+  it('đủ thông tin ⇒ đúng thứ tự hạn, check-in, nguồn, hồ sơ, cập nhật', () => {
+    const items = commitmentMetaItems(
+      makeCommitment({
+        dueAt: '2026-11-28T03:00:00.000Z',
+        checkInAt: '2026-11-27T03:00:00.000Z',
+        sourceConversationId: 'conv-1',
+        caseId: 'case-1',
+      }),
+      { sourceTitle: 'Lập kế hoạch pilot', caseTitle: 'Hồ sơ KYC' },
+    )
+    expect(keys(items)).toEqual(['due', 'checkIn', 'source', 'case', 'updated'])
+    expect(items[0]?.text).toMatch(/^Hạn /)
+    expect(items[2]).toMatchObject({ text: 'Lập kế hoạch pilot', conversationId: 'conv-1' })
+    expect(items[3]).toMatchObject({ text: 'Hồ sơ KYC', caseId: 'case-1' })
+  })
+
+  it('hội thoại nguồn đã bị xoá vẫn được nói ra, không có đường mở', () => {
+    const items = commitmentMetaItems(makeCommitment({ sourceConversationId: 'conv-gone' }), {
+      sourceTitle: null,
+      caseTitle: null,
+    })
+    expect(items[0]).toEqual({
+      key: 'source',
+      text: 'Hội thoại nguồn đã bị xoá',
+      conversationId: null,
+    })
+  })
+
+  it('có hồ sơ nhưng không được hiện (BA tắt) ⇒ không có mục hồ sơ', () => {
+    const items = commitmentMetaItems(makeCommitment({ caseId: 'case-1' }), {
+      sourceTitle: null,
+      caseTitle: null,
+    })
+    expect(keys(items)).toEqual(['updated'])
   })
 })

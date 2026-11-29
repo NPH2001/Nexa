@@ -108,6 +108,38 @@ test('safeStorage dùng backend đạt chuẩn và credential sống qua lần k
   }
 })
 
+test('nạp được broker plugin WAM cho Microsoft 365', async () => {
+  // Module native của broker phải khớp ABI Electron (design: rủi ro "native module broker").
+  // Nạp hỏng ⇒ `createMsalSetup` trả brokerAvailable=false ⇒ `unsupported_platform`.
+  // Nạp được nhưng profile E2E không có clientId/tenantId ⇒ `not_configured`.
+  const userDataDir = mkdtempSync(join(tmpdir(), 'nexa-win-m365-'))
+  try {
+    const app = await electron.launch({
+      args: [DESKTOP, `--user-data-dir=${userDataDir}`],
+      env: electronEnvironment(),
+    })
+    const page = await app.firstWindow()
+    await page.waitForLoadState('domcontentloaded')
+
+    // Trước khi phiên M365 dựng xong, IPC trả `connecting`.
+    await expect
+      .poll(async () => {
+        const status = await page.evaluate(async () => {
+          const api = (
+            window as unknown as { nexa: { invoke: (c: string, p?: unknown) => Promise<unknown> } }
+          ).nexa
+          return api.invoke('m365:status')
+        })
+        return (status as { data: { state: string } }).data.state
+      })
+      .toBe('not_configured')
+
+    await app.close()
+  } finally {
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})
+
 test('khởi động trong ngân sách thời gian của §12.1', async () => {
   const userDataDir = mkdtempSync(join(tmpdir(), 'nexa-win-perf-'))
   try {
