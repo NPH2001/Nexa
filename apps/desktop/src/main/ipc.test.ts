@@ -117,6 +117,7 @@ function registerHarness(
   readonly chatGptModels: ReturnType<typeof vi.fn>
   readonly chatGptLogin: ReturnType<typeof vi.fn>
   readonly chatGptLogout: ReturnType<typeof vi.fn>
+  readonly chatGptPurgeLocalData: ReturnType<typeof vi.fn>
   readonly chatGptResolveModel: ReturnType<typeof vi.fn>
   readonly agentGet: ReturnType<typeof vi.fn>
   readonly agentList: ReturnType<typeof vi.fn>
@@ -192,6 +193,7 @@ function registerHarness(
     planType: 'plus',
     rateLimit: null,
   }))
+  const chatGptPurgeLocalData = vi.fn(async () => undefined)
   const chatGptLogout = vi.fn(() => ({
     appServerAvailable: true,
     authenticated: false,
@@ -282,6 +284,7 @@ function registerHarness(
       models: chatGptModels,
       login: chatGptLogin,
       logout: chatGptLogout,
+      purgeLocalData: chatGptPurgeLocalData,
       resolveModel: chatGptResolveModel,
     },
     conversations: {
@@ -379,6 +382,7 @@ function registerHarness(
     chatGptModels,
     chatGptLogin,
     chatGptLogout,
+    chatGptPurgeLocalData,
     chatGptResolveModel,
     agentGet,
     agentList,
@@ -761,16 +765,17 @@ describe('registerIpc', () => {
     expect(models).toMatchObject({ data: [{ modelId: 'gpt-5.6-sol', isDefault: true }] })
   })
 
+  // Cổng policy nằm trong `ChatGptAccountService` (trục 4, K3); IPC chỉ phải truyền lỗi ra.
   it('chặn đăng nhập ChatGPT theo policy nhưng vẫn cho đăng xuất', async () => {
     const h = registerHarness(() => null, false)
+    h.chatGptLogin.mockRejectedValue(new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY))
+    h.chatGptModels.mockRejectedValue(new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY))
 
     const login = await h.handlers.get('chatgpt:login')?.({}, {})
     const models = await h.handlers.get('chatgpt:models')?.({}, {})
     const logout = await h.handlers.get('chatgpt:logout')?.({}, {})
 
-    expect(h.chatGptLogin).not.toHaveBeenCalled()
     expect(login).toMatchObject({ error: { code: ERROR_CODES.PROVIDER_DISABLED_BY_POLICY } })
-    expect(h.chatGptModels).not.toHaveBeenCalled()
     expect(models).toMatchObject({ error: { code: ERROR_CODES.PROVIDER_DISABLED_BY_POLICY } })
     expect(h.chatGptLogout).toHaveBeenCalledOnce()
     expect(logout).toMatchObject({
@@ -1017,13 +1022,13 @@ describe('registerIpc', () => {
 
   it('chặn tạo hội thoại Plus khi policy tắt provider ngoài', async () => {
     const h = registerHarness(() => null, false)
+    h.chatGptResolveModel.mockRejectedValue(new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY))
 
     const result = await h.handlers.get('conversation:create')?.(
       {},
       { title: 'Blocked Plus', modelId: 'gpt-5.6-sol', modelProvider: 'chatgpt' },
     )
 
-    expect(h.chatGptResolveModel).not.toHaveBeenCalled()
     expect(h.conversationCreate).not.toHaveBeenCalled()
     expect(result).toMatchObject({ error: { code: ERROR_CODES.PROVIDER_DISABLED_BY_POLICY } })
   })
@@ -1196,6 +1201,7 @@ describe('registerIpc', () => {
 
   it('agent dùng ChatGPT khi policy tắt provider ngoài thì không đổi model', async () => {
     const h = registerHarness(() => null, false)
+    h.chatGptResolveModel.mockRejectedValue(new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY))
     h.agentGet.mockReturnValue(makeAgent({ modelId: 'gpt-5.6-sol', modelProvider: 'chatgpt' }))
 
     const result = await h.handlers.get('conversation:setAgent')?.(
@@ -1509,6 +1515,24 @@ describe('registerIpc', () => {
     expect(h.purgeAllSecrets).toHaveBeenCalledOnce()
     expect(result).toMatchObject({ data: { purged: true } })
   })
+
+  /**
+   * Phản biện trục 3, S1: từ bản sửa F1, Codex sống trong `userData/codex-home` — `auth.json` giữ
+   * token ChatGPT, `logs_*.sqlite` giữ nguyên văn prompt. Purge phải dọn cả thư mục đó.
+   */
+  it.each([true, false])(
+    'purge dọn cả dữ liệu Codex; xoá luôn credential = %s',
+    async (alsoDeleteCredentials) => {
+      const h = registerHarness()
+
+      await h.handlers.get('data:purge')?.(
+        {},
+        { confirmPhrase: 'XOA TOAN BO DU LIEU', alsoDeleteCredentials },
+      )
+
+      expect(h.chatGptPurgeLocalData).toHaveBeenCalledWith(alsoDeleteCredentials)
+    },
+  )
 })
 
 describe('IPC — cam kết gắn hồ sơ (connect-today-commitments-and-cases)', () => {
@@ -1651,5 +1675,124 @@ describe('IPC — cam kết gắn hồ sơ (connect-today-commitments-and-cases)
 
     expect(h.purgeProfile).toHaveBeenCalledWith('profile-test')
     expect(h.briefingInvalidate).toHaveBeenCalled()
+  })
+})
+
+describe('IPC — sơ đồ kiến trúc (add-system-landscape-simulator)', () => {
+  const LANDSCAPE = {
+    nodes: [
+      { id: 'a', name: 'Core T24', group: 'core', description: '', x: 0, y: 0 },
+      { id: 'b', name: 'Napas', group: 'payment', description: '', x: 100, y: 0 },
+    ],
+    edges: [{ id: 'e', from: 'a', to: 'b', protocol: 'ISO 8583', description: '' }],
+    flows: [],
+  }
+
+  function withLandscapes(h: ReturnType<typeof registerHarness>, baWorkbench = true) {
+    const get = vi.fn(() => LANDSCAPE)
+    const save = vi.fn()
+    Object.assign(h.services, {
+      baLandscapes: { get, save },
+      settings: { get: () => ({ proactiveCheckInsEnabled: false, features: { baWorkbench } }) },
+    })
+    return { get, save }
+  }
+
+  it('đọc và lưu sơ đồ của profile hiện tại', async () => {
+    const h = registerHarness()
+    const repo = withLandscapes(h)
+
+    const read = await h.handlers.get('ba:landscape:get')?.({}, {})
+    const saved = await h.handlers.get('ba:landscape:save')?.({}, { landscape: LANDSCAPE })
+
+    expect(repo.get).toHaveBeenCalledWith('profile-test')
+    expect(read).toMatchObject({ data: LANDSCAPE })
+    expect(repo.save).toHaveBeenCalledWith('profile-test', LANDSCAPE)
+    expect(saved).toMatchObject({ data: LANDSCAPE })
+  })
+
+  it('từ chối sơ đồ có cạnh trỏ tới node không tồn tại và không ghi', async () => {
+    const h = registerHarness()
+    const repo = withLandscapes(h)
+    const broken = {
+      ...LANDSCAPE,
+      edges: [{ id: 'x', from: 'a', to: 'khong-co', protocol: '', description: '' }],
+    }
+
+    const result = await h.handlers.get('ba:landscape:save')?.({}, { landscape: broken })
+
+    expect(result).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(repo.save).not.toHaveBeenCalled()
+  })
+
+  it('cờ BA tắt: không đọc, không ghi', async () => {
+    const h = registerHarness()
+    const repo = withLandscapes(h, false)
+
+    const read = await h.handlers.get('ba:landscape:get')?.({}, {})
+    const saved = await h.handlers.get('ba:landscape:save')?.({}, { landscape: LANDSCAPE })
+
+    expect(read).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(saved).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(repo.get).not.toHaveBeenCalled()
+    expect(repo.save).not.toHaveBeenCalled()
+  })
+})
+
+describe('IPC — công việc tự động (add-startup-tasks)', () => {
+  const TASK_ID = '00000000-0000-4000-8000-0000000000c1'
+
+  function withStartupTasks(h: ReturnType<typeof registerHarness>) {
+    const service = {
+      list: vi.fn(() => []),
+      save: vi.fn(() => ({ ok: true })),
+      delete: vi.fn(),
+      setEnabled: vi.fn(),
+      runNow: vi.fn(async () => ({})),
+      followUp: vi.fn(() => ({ conversationId: CONVERSATION_ID })),
+    }
+    Object.assign(h.services, { startupTasks: service })
+    return service
+  }
+
+  it('chuyển input đã validate cho service', async () => {
+    const h = registerHarness()
+    const service = withStartupTasks(h)
+
+    await h.handlers.get('startupTask:save')?.(
+      {},
+      {
+        name: ' Tin AI ',
+        feedUrls: ['https://a.example/rss'],
+      },
+    )
+    await h.handlers.get('startupTask:runNow')?.({}, { id: TASK_ID })
+    const followUp = await h.handlers.get('startupTask:followUp')?.({}, { id: TASK_ID })
+
+    expect(service.save).toHaveBeenCalledWith({
+      name: 'Tin AI',
+      instructions: '',
+      feedUrls: ['https://a.example/rss'],
+      enabled: true,
+    })
+    expect(service.runNow).toHaveBeenCalledWith(TASK_ID)
+    expect(followUp).toMatchObject({ data: { conversationId: CONVERSATION_ID } })
+  })
+
+  it('từ chối profileId do renderer gửi và không gọi service', async () => {
+    const h = registerHarness()
+    const service = withStartupTasks(h)
+
+    const result = await h.handlers.get('startupTask:save')?.(
+      {},
+      {
+        name: 'x',
+        feedUrls: ['https://a.example/rss'],
+        profileId: 'someone-else',
+      },
+    )
+
+    expect(result).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(service.save).not.toHaveBeenCalled()
   })
 })

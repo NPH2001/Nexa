@@ -32,6 +32,7 @@ import {
 import type { ChatRequest, ChatResult, RequestContext } from '@nexa/llm-client'
 import { z } from 'zod'
 import type { BaStandards } from './ba-standards.js'
+import { openOneShotModel, stripJsonFence } from './one-shot-model.js'
 
 /**
  * Chạy review, lưu báo cáo, và — tách hẳn ra — xin model một câu chữ gợi ý (D2, ADR 0010).
@@ -88,12 +89,6 @@ Quy tắc bắt buộc:
 const suggestionSchema = z.object({
   goi_y: z.string().trim().min(1).max(600),
 })
-
-function stripFence(raw: string): string {
-  const trimmed = raw.trim()
-  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(trimmed)
-  return fenced?.[1]?.trim() ?? trimmed
-}
 
 export class BaReviewService {
   constructor(private readonly deps: BaReviewDeps) {}
@@ -191,12 +186,16 @@ export class BaReviewService {
       })
     }
 
-    const config = this.deps.resolveModel()
-    const llm = this.deps.buildLlmClient(config.provider, this.deps.settings().llmTimeoutMs)
+    // F3: prompt mang tóm tắt item BA.
+    const { modelId, llm } = openOneShotModel(
+      this.deps,
+      'internal_only',
+      this.deps.settings().llmTimeoutMs,
+    )
 
     const result = await llm.complete(
       {
-        model: config.modelId,
+        model: modelId,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: this.wordingPrompt(documentId, finding) },
@@ -208,7 +207,7 @@ export class BaReviewService {
 
     let parsed: unknown
     try {
-      parsed = JSON.parse(stripFence(result.text))
+      parsed = JSON.parse(stripJsonFence(result.text))
     } catch {
       throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
         safeDetail: 'wording suggestion output is not valid JSON',

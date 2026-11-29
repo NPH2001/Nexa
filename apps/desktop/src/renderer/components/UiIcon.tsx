@@ -23,12 +23,33 @@ export type UiIconName =
   | 'moon'
   | 'monitor'
   | 'agent'
+  | 'note'
+  | 'compass'
+  | 'tool'
+  | 'bulb'
 
 const paths: Record<UiIconName, React.ReactNode> = {
   agent: (
     <>
       <rect x="5" y="8" width="14" height="11" rx="2.5" />
       <path d="M12 4v4M9 13h.01M15 13h.01M9.5 16.5h5" />
+    </>
+  ),
+  note: (
+    <>
+      <path d="M6 3h9l4 4v14H6ZM9 11h7M9 15h7M9 7h3" />
+    </>
+  ),
+  compass: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="m15.5 8.5-2 5-5 2 2-5Z" />
+    </>
+  ),
+  tool: <path d="M14.5 5.5a4 4 0 0 0 5 5L11 19a2.1 2.1 0 0 1-3-3l8.5-8.5a4 4 0 0 1-2-2Z" />,
+  bulb: (
+    <>
+      <path d="M9 17h6m-5 4h4M12 3a6 6 0 0 0-3.5 10.9c.4.3.5.7.5 1.1v2h6v-2c0-.4.1-.8.5-1.1A6 6 0 0 0 12 3Z" />
     </>
   ),
   home: (

@@ -24,6 +24,7 @@ import { ConnectionForm } from './ConnectionForm.js'
 import { DataPanel } from './DataPanel.js'
 import { DiagnosticsPanel } from './DiagnosticsPanel.js'
 import { ModelsPanel } from './ModelsPanel.js'
+import { StartupTasksPanel } from './StartupTasksPanel.js'
 
 export function SettingsView(props: {
   initialTab?: 'litellm' | 'memory' | 'data'
@@ -360,6 +361,16 @@ export function SettingsView(props: {
             lockedFeatures={lockedFeatures}
             notificationsSupported={notificationsSupported}
             onChanged={props.onSettingsChanged}
+            onError={props.onError}
+            onToast={props.onToast}
+          />
+        )}
+
+        {tab === 'startupTasks' && props.settings !== null && (
+          <StartupTasksPanel
+            settings={props.settings}
+            lockedFeatures={lockedFeatures}
+            onSettingsChanged={props.onSettingsChanged}
             onError={props.onError}
             onToast={props.onToast}
           />

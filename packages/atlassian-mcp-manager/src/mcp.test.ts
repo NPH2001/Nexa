@@ -8,6 +8,7 @@ import {
   SECRET_ENV_KEYS,
 } from './index.js'
 import { DEFAULT_ATLASSIAN_MCP_SPEC } from './server-spec.js'
+import { buildToolRegistry } from './tool-registry.js'
 import { MAX_RESULT_CHARS_FOR_MODEL, summarizeGeneric } from './tool-registry/shared.js'
 import { testLogger } from '../../../tests/support/factories.js'
 
@@ -489,5 +490,313 @@ describe('uncertain lookup (§16, OPEN-QUESTIONS B9)', () => {
     // Trả rỗng + inconclusive=false sẽ khiến nơi gọi cho phép retry và tạo issue trùng.
     expect(lookup.inconclusive).toBe(true)
     expect(lookup.matches).toHaveLength(0)
+  })
+})
+
+/**
+ * Phản biện trục 2, A1: ba tool DESTRUCTIVE (bật mặc định từ G1) từng chỉ hiện ID thô — "Xoá vĩnh
+ * viễn trang 123456789". Preview giờ đọc đối tượng và hiện tên; không đọc được thì không cho xoá.
+ */
+describe('preview xoá vĩnh viễn (A1)', () => {
+  function destructive(tool: string) {
+    // Lấy thẳng từ registry: mock MCP server không công bố tool xoá.
+    return buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL }).find(
+      (d) => d.name === tool,
+    )!
+  }
+
+  function ctxWith(reads: Record<string, unknown>) {
+    return {
+      actingAccount: 'nguyen.van.a',
+      targetSystemUrl: JIRA_URL,
+      readTool: (name: string) =>
+        name in reads ? Promise.resolve(reads[name]) : Promise.reject(new Error('unreadable')),
+    }
+  }
+
+  it.each([
+    [
+      'jira_delete_issue',
+      { issue_key: 'PRJ-9' },
+      'jira_get_issue',
+      { summary: 'Hợp đồng khung 2027' },
+    ],
+    [
+      'confluence_delete_page',
+      { page_id: '123456789' },
+      'confluence_get_page',
+      { title: 'Quy trình phê duyệt hạn mức' },
+    ],
+    [
+      'confluence_delete_page',
+      { page_id: '1' },
+      'confluence_get_page',
+      { metadata: { title: 'Trang lồng kiểu mcp-atlassian' } },
+    ],
+  ] as const)('%s hiện tên đối tượng sắp bị xoá', async (tool, input, readName, record) => {
+    const name = JSON.stringify(record).match(/"(?:summary|title)":"([^"]+)"/)?.[1] ?? '?'
+
+    const preview = await destructive(tool).buildPreview!(
+      input as never,
+      ctxWith({ [readName]: record }),
+    )
+
+    expect(preview.action).toContain(name)
+    expect(preview.riskLevel).toBe('DESTRUCTIVE')
+    expect(preview.reversible).toBe(false)
+  })
+
+  it.each([
+    ['jira_delete_issue', { issue_key: 'PRJ-9' }, {}],
+    ['jira_delete_issue', { issue_key: 'PRJ-9' }, { jira_get_issue: { key: 'PRJ-9' } }],
+    ['confluence_delete_page', { page_id: '1' }, {}],
+    ['confluence_delete_page', { page_id: '1' }, { confluence_get_page: 'không phải JSON' }],
+  ] as const)('%s từ chối khi không đọc được tên (%j)', async (tool, input, reads) => {
+    await expect(
+      destructive(tool).buildPreview!(input as never, ctxWith(reads)),
+    ).rejects.toMatchObject({ code: ERROR_CODES.TOOL_TARGET_UNVERIFIED })
+  })
+
+  it.each([
+    [{ results: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }, '3'],
+    [{ results: Array.from({ length: 50 }, (_, i) => ({ id: String(i) })) }, 'ít nhất 50'],
+    [undefined, 'không đọc được số trang con'],
+  ])('xoá trang nói rõ số trang con: %j → %s', async (children, expected) => {
+    const reads: Record<string, unknown> = { confluence_get_page: { title: 'Cha' } }
+    if (children !== undefined) reads['confluence_get_page_children'] = children
+
+    const preview = await destructive('confluence_delete_page').buildPreview!(
+      { page_id: '1' } as never,
+      ctxWith(reads),
+    )
+
+    expect(preview.payloadFields).toContainEqual({ label: 'Trang con', value: expected })
+  })
+
+  it('xoá attachment nói thẳng là Nexa chưa đọc được tên file', async () => {
+    const preview = await destructive('confluence_delete_attachment').buildPreview!(
+      { attachment_id: 'att1' } as never,
+      ctxWith({}),
+    )
+
+    expect(preview.impactWarning).toContain('KHÔNG đọc được tên file')
+  })
+})
+
+/**
+ * Phản biện trục 5, T1: MCP server chạy cục bộ dưới tài khoản người dùng, nên `file_path` của upstream
+ * đọc được mọi file trên máy. Nexa chỉ cho upload nội dung; đường dẫn model đưa ra bị gạt khỏi
+ * payload trước khi tới server (Zod bỏ khoá lạ).
+ */
+describe('upload attachment không nhận đường dẫn (T1)', () => {
+  const registry = buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL })
+  const upload = registry.find((d) => d.name === 'confluence_upload_attachment')!
+
+  it('file_path do model gửi không còn trong payload', () => {
+    const payload = upload.inputSchema.parse({
+      content_id: '123',
+      content_base64: Buffer.from('biên bản').toString('base64'),
+      filename: 'bien-ban.txt',
+      file_path: 'C:\\Users\\a\\.ssh\\id_rsa',
+    })
+
+    expect(payload).not.toHaveProperty('file_path')
+  })
+
+  it('thiếu nội dung thì bị từ chối — không có đường thay thế bằng đường dẫn', () => {
+    expect(
+      upload.inputSchema.safeParse({ content_id: '123', file_path: '/etc/passwd' }).success,
+    ).toBe(false)
+  })
+
+  it('tool upload theo danh sách đường dẫn không được đăng ký', () => {
+    expect(registry.some((d) => d.name === 'confluence_upload_attachments')).toBe(false)
+  })
+
+  it('preview hiện tên, kích thước và đoạn đầu của nội dung thật', async () => {
+    const preview = await upload.buildPreview!(
+      {
+        content_id: '123',
+        content_base64: Buffer.from('Biên bản họp quý').toString('base64'),
+        filename: 'bien-ban.txt',
+      } as never,
+      {
+        actingAccount: 'nguyen.van.a',
+        targetSystemUrl: CONFLUENCE_URL,
+        readTool: () => Promise.reject(new Error('x')),
+      } as never,
+    )
+
+    expect(preview.payloadFields).toEqual(
+      expect.arrayContaining([
+        { label: 'Tên file', value: 'bien-ban.txt' },
+        { label: 'Kích thước', value: `${String(Buffer.byteLength('Biên bản họp quý'))} byte` },
+        expect.objectContaining({ label: 'Đoạn đầu nội dung', value: 'Biên bản họp quý' }),
+      ]),
+    )
+  })
+})
+
+describe('preview nói rõ đích và người được tạo hộ (T1 bước 3)', () => {
+  const registry = buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL })
+  const tool = (name: string) => registry.find((d) => d.name === name)!
+  const ctx = (readTool: () => Promise<unknown>) =>
+    ({ actingAccount: 'nguyen.van.a', targetSystemUrl: CONFLUENCE_URL, readTool }) as never
+  const readsTitle = ctx(() => Promise.resolve({ title: 'Hồ sơ mật' }))
+  const readFails = ctx(() => Promise.reject(new Error('x')))
+
+  it.each([
+    ['confluence_create_page', { space_key: 'DEV', title: 'T', parent_id: '42' }],
+    [
+      'confluence_create_page_from_template',
+      { space_key: 'DEV', title: 'T', template_id: '9', parent_id: '42' },
+    ],
+    [
+      'confluence_copy_page',
+      {
+        source_page_id: '1',
+        destination_space_key: 'DEV',
+        new_title: 'T',
+        destination_parent_id: '42',
+      },
+    ],
+  ])('%s hiện tên trang cha đọc được', async (name, input) => {
+    const preview = await tool(name).buildPreview!(input as never, readsTitle)
+
+    expect(preview.payloadFields).toContainEqual({
+      label: 'Nằm dưới trang cha',
+      value: '"Hồ sơ mật" (ID 42)',
+    })
+    expect(preview.impactWarning).toContain('quyền xem của trang cha')
+  })
+
+  it('không đọc được trang cha thì nói thẳng, không im lặng', async () => {
+    const preview = await tool('confluence_create_page').buildPreview!(
+      { space_key: 'DEV', title: 'T', parent_id: '42' } as never,
+      readFails,
+    )
+
+    expect(preview.payloadFields).toContainEqual({
+      label: 'Nằm dưới trang cha',
+      value: 'ID 42 (không đọc được tên trang)',
+    })
+  })
+
+  it('update_page có parent_id: hiện trang cha mới và cảnh báo quyền thừa hưởng', async () => {
+    const preview = await tool('confluence_update_page').buildPreview!(
+      { page_id: '7', title: 'T', parent_id: '42' } as never,
+      readsTitle,
+    )
+
+    expect(preview.payloadFields).toContainEqual({
+      label: 'Chuyển sang trang cha',
+      value: '"Hồ sơ mật" (ID 42)',
+    })
+    expect(preview.changes).toContainEqual({
+      field: 'Trang cha',
+      before: null,
+      after: '"Hồ sơ mật" (ID 42)',
+    })
+    expect(preview.impactWarning).toContain('quyền xem thừa hưởng')
+  })
+
+  it('customer request tạo hộ: hiện người được tạo hộ, người tham gia, và cảnh báo', async () => {
+    const preview = await tool('jira_create_customer_request').buildPreview!(
+      {
+        service_desk_id: '1',
+        request_type_id: '2',
+        request_field_values: '{"summary":"Cấp quyền"}',
+        raise_on_behalf_of: 'giam.doc',
+        request_participants: 'ke.toan,thu.quy',
+      } as never,
+      readFails,
+    )
+
+    expect(preview.payloadFields).toEqual(
+      expect.arrayContaining([
+        { label: 'Tạo nhân danh người khác', value: 'giam.doc' },
+        { label: 'Người tham gia (xem được request)', value: 'ke.toan,thu.quy' },
+      ]),
+    )
+    expect(preview.impactWarning).toContain('NHÂN DANH giam.doc')
+  })
+})
+
+describe('ghi đè trang Confluence cho thấy phần mất (A4)', () => {
+  const registry = buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL })
+  const update = registry.find((d) => d.name === 'confluence_update_page')!
+  const oldBody = 'Quy trình phê duyệt. '.repeat(50)
+  const ctx = {
+    actingAccount: 'nguyen.van.a',
+    targetSystemUrl: CONFLUENCE_URL,
+    // Hình dạng của mcp-atlassian: nội dung nằm dưới `content.value`.
+    readTool: () =>
+      Promise.resolve({ metadata: { title: 'Quy trình' }, content: { value: oldBody } }),
+  } as never
+
+  it('hiện độ dài cũ → mới và cảnh báo khi nội dung giảm mạnh', async () => {
+    const preview = await update.buildPreview!(
+      { page_id: '7', title: 'Quy trình', content: 'Sửa chính tả.' } as never,
+      ctx,
+    )
+
+    expect(preview.changes).toContainEqual({
+      field: 'Nội dung (ghi đè toàn bộ)',
+      before: `${String(oldBody.length)} ký tự`,
+      after: '13 ký tự',
+    })
+    expect(preview.changes).toContainEqual({
+      field: 'Tiêu đề',
+      before: 'Quy trình',
+      after: 'Quy trình',
+    })
+    expect(preview.impactWarning).toContain('phần còn lại của trang sẽ mất')
+  })
+
+  it('không cảnh báo mất nội dung khi độ dài tương đương', async () => {
+    const preview = await update.buildPreview!(
+      { page_id: '7', title: 'Quy trình', content: `${oldBody}Thêm một dòng.` } as never,
+      ctx,
+    )
+
+    expect(preview.impactWarning).not.toContain('phần còn lại của trang sẽ mất')
+  })
+})
+
+describe('tạo hàng loạt không duyệt payload Nexa không hiểu (A5)', () => {
+  const registry = buildToolRegistry({ jiraBaseUrl: JIRA_URL, confluenceBaseUrl: CONFLUENCE_URL })
+
+  it.each([
+    ['jira_batch_create_issues', 'issues'],
+    ['jira_batch_create_versions', 'versions'],
+  ])(
+    '%s từ chối JSON không đọc được, không phải mảng, rỗng, hoặc phần tử không phải object',
+    (name, field) => {
+      const tool = registry.find((d) => d.name === name)!
+      const base = { project_key: 'DEV' }
+      for (const bad of ['[{"summary": "a"', '{"summary": "a"}', '[]', '["a", 1]']) {
+        expect(tool.inputSchema.safeParse({ ...base, [field]: bad }).success, bad).toBe(false)
+      }
+      expect(
+        tool.inputSchema.safeParse({ ...base, [field]: '[{"summary":"a","name":"a"}]' }).success,
+      ).toBe(true)
+    },
+  )
+
+  it('preview đếm số bản ghi ở dòng hành động', async () => {
+    const tool = registry.find((d) => d.name === 'jira_batch_create_issues')!
+    const input = tool.inputSchema.parse({
+      issues: '[{"project_key":"DEV","summary":"A"},{"project_key":"DEV","summary":"B"}]',
+    })
+    const preview = await tool.buildPreview!(
+      input as never,
+      {
+        actingAccount: 'nguyen.van.a',
+        targetSystemUrl: JIRA_URL,
+        readTool: () => Promise.reject(new Error('x')),
+      } as never,
+    )
+
+    expect(preview.action).toContain('(2 bản ghi)')
   })
 })

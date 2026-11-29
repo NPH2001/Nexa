@@ -3,6 +3,7 @@ import { app, BrowserWindow, Menu, Notification, Tray, dialog, shell } from 'ele
 import { NEXA_EVENTS, NexaError, type McpStatusEvent, type NavigateView } from '@nexa/shared-types'
 import { FileSink, Logger, globalRedactor } from '@nexa/observability'
 import { ChatController } from './chat-controller.js'
+import { DESTRUCTIVE_CONFIRM_BUTTON, destructiveDialogOptions } from './destructive-confirm.js'
 import { CheckInNotifier, type NotificationHandle } from './check-in-notifier.js'
 import { registerIpc } from './ipc.js'
 import { isOpenableExternalUrl } from './external-links.js'
@@ -55,6 +56,7 @@ function start(): void {
       isDevelopment,
       onMcpStatus: emitMcpStatus,
       onCheckInsChanged: emitCheckInsChanged,
+      onStartupTasksChanged: emitStartupTasksChanged,
     })
   } catch (error) {
     // Fail closed (§3): không mở app khi secure storage hoặc DB không dùng được. Người dùng
@@ -70,7 +72,19 @@ function start(): void {
   }
 
   const activeServices = services
-  chat = new ChatController(activeServices, () => mainWindow)
+  chat = new ChatController(
+    activeServices,
+    () => mainWindow,
+    async (preview) => {
+      const options = destructiveDialogOptions(preview)
+      const window = mainWindow
+      const result =
+        window === null || window.isDestroyed()
+          ? await dialog.showMessageBox(options)
+          : await dialog.showMessageBox(window, options)
+      return result.response === DESTRUCTIVE_CONFIRM_BUTTON
+    },
+  )
 
   registerIpc({
     services: activeServices,
@@ -97,7 +111,12 @@ function start(): void {
   })
   tray.start()
 
-  openWindow(activeServices)
+  const window = openWindow(activeServices)
+  // Công việc tự động chạy SAU khi cửa sổ đã hiện: mở app không bao giờ phải chờ mạng hay model
+  // (openspec `add-startup-tasks`). Một lần mỗi lần khởi động; `runDueTasks` tự lọc theo ngày.
+  window.once('ready-to-show', () => {
+    void activeServices.startupTasks.runDueTasks()
+  })
   activeServices.checkIns.start()
   scheduleRetention(activeServices)
   scheduleUpdateCheck(activeServices)
@@ -119,7 +138,6 @@ function openWindow(activeServices: NexaServices): BrowserWindow {
     preloadPath: join(app.getAppPath(), 'out', 'preload', 'index.cjs'),
     rendererUrl: devServerUrl ?? RENDERER_ENTRY_URL,
     logger: activeServices.logger,
-    allowedDomains: activeServices.policy.allowedDomains,
     isDevelopment,
     theme: activeServices.settings.get().theme,
   })
@@ -179,6 +197,8 @@ function scheduleRetention(activeServices: NexaServices): void {
       historyRetentionDays: settings.features.storeHistory ? settings.historyRetentionDays : 1,
       logRetentionDays: settings.logRetentionDays,
     })
+    // "Giữ log chẩn đoán" trên màn Dữ liệu áp lên cả file log, không chỉ bảng audit (trục 6, O2).
+    activeServices.fileSink?.prune(settings.logRetentionDays)
     activeServices.guard.sweepExpired()
   }
 
@@ -263,6 +283,13 @@ function emitMcpStatus(event: McpStatusEvent): void {
  * Hai consumer, cùng một event: Hôm nay cập nhật như trước, và notifier quyết định có gửi thông
  * báo OS hay không. Service vẫn không biết Notification API tồn tại.
  */
+function emitStartupTasksChanged(): void {
+  if (mainWindow === null || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send(NEXA_EVENTS.startupTasksChanged, {
+    changedAt: new Date().toISOString(),
+  })
+}
+
 function emitCheckInsChanged(changedAt: string): void {
   if (mainWindow !== null && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(NEXA_EVENTS.checkInsChanged, { changedAt })
@@ -410,14 +437,23 @@ app.on('will-quit', (event) => {
   void pending.dispose().finally(() => app.exit(0))
 })
 
-// §11.1: chặn mọi cửa sổ mới và mọi lần gắn webview — không có tính năng nào cần chúng. Link của
-// bản tin tới host đã biết được mở bằng trình duyệt mặc định thay vì một cửa sổ Electron.
+// §11.1: chặn mọi cửa sổ mới và mọi lần gắn webview — không có tính năng nào cần chúng. Link tới
+// host đã biết được mở bằng trình duyệt mặc định thay vì một cửa sổ Electron. Đây là handler mở
+// link DUY NHẤT: Electron chỉ giữ handler gắn sau cùng, nên một handler thứ hai trên cửa sổ chính
+// sẽ âm thầm thay luật này (phản biện trục 1, F5).
 app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
     const active = services
     if (active !== null) {
       const bases = active.connections.list().map((c) => c.baseUrl)
-      if (isOpenableExternalUrl(url, bases)) void shell.openExternal(url)
+      if (
+        isOpenableExternalUrl(url, bases, active.policy.allowedDomains) ||
+        active.startupTasks.isFetchedEntryLink(url)
+      ) {
+        void shell.openExternal(url)
+      } else {
+        active.logger.warn('external-open-blocked', { scheme: url.split(':', 1)[0] ?? 'unknown' })
+      }
     }
     return { action: 'deny' }
   })

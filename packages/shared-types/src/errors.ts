@@ -18,6 +18,12 @@ export const ERROR_CODES = {
   TOOL_APPROVAL_REQUIRED: 'TOOL_APPROVAL_REQUIRED',
   TOOL_EXECUTION_UNCERTAIN: 'TOOL_EXECUTION_UNCERTAIN',
   LOCAL_DB_LOCKED: 'LOCAL_DB_LOCKED',
+  /**
+   * DB do một bản Nexa mới hơn tạo (thường sau khi thu hồi phiên bản rồi cài lại bản cũ — phản biện
+   * trục 6, O1). Tách khỏi `LOCAL_DB_LOCKED`: thử lại không bao giờ được, và việc người dùng hay
+   * làm khi "DB hỏng" — xoá thư mục dữ liệu — là mất hết.
+   */
+  LOCAL_DB_NEWER_THAN_APP: 'LOCAL_DB_NEWER_THAN_APP',
   MCP_SERVER_UNAVAILABLE: 'MCP_SERVER_UNAVAILABLE',
 
   // ── Nhóm B: bổ sung ─────────────────────────────────────────────────────
@@ -79,6 +85,7 @@ export const ERROR_CODES = {
   OPENAI_AUTH_FAILED: 'OPENAI_AUTH_FAILED',
   OPENAI_RATE_LIMITED: 'OPENAI_RATE_LIMITED',
   CHATGPT_APP_SERVER_UNAVAILABLE: 'CHATGPT_APP_SERVER_UNAVAILABLE',
+  CHATGPT_CODEX_VERSION_UNSUPPORTED: 'CHATGPT_CODEX_VERSION_UNSUPPORTED',
   CHATGPT_MODEL_CATALOG_UNAVAILABLE: 'CHATGPT_MODEL_CATALOG_UNAVAILABLE',
   CHATGPT_AUTH_FAILED: 'CHATGPT_AUTH_FAILED',
   CHATGPT_LOGIN_TIMEOUT: 'CHATGPT_LOGIN_TIMEOUT',
@@ -150,6 +157,16 @@ export const ERROR_CODES = {
    * Đây là fail-closed có chủ ý — xem OPEN-QUESTIONS F1.
    */
   EXTERNAL_MODEL_NOT_ALLOWED_FOR_DOCUMENTS: 'EXTERNAL_MODEL_NOT_ALLOWED_FOR_DOCUMENTS',
+  /**
+   * Hội thoại đã đọc dữ liệu Outlook/Teams/SDP nên lịch sử của nó chỉ được tới provider nội bộ
+   * (phản biện trục 1, F2). Tách khỏi mã tài liệu vì cách thoát khác: tạo hội thoại mới.
+   */
+  EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION: 'EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION',
+  /**
+   * Preview của thao tác xoá vĩnh viễn không đọc được đối tượng để hiện tên nó (phản biện trục 2,
+   * A1). Fail-closed: người dùng không xác nhận được thứ chỉ hiện bằng một ID.
+   */
+  TOOL_TARGET_UNVERIFIED: 'TOOL_TARGET_UNVERIFIED',
   /**
    * Model đang chọn không đọc được ảnh.
    *
@@ -247,6 +264,11 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCode, ErrorMeta>> = {
     message: 'Không mở được cơ sở dữ liệu cục bộ.',
     retryable: true,
     hint: 'Đóng các phiên bản Nexa khác đang chạy rồi thử lại.',
+  },
+  LOCAL_DB_NEWER_THAN_APP: {
+    message: 'Dữ liệu trên máy được tạo bởi một bản Nexa mới hơn bản đang chạy.',
+    retryable: false,
+    hint: 'Hãy liên hệ IT để cài đúng phiên bản được chỉ định. Đừng xoá thư mục dữ liệu của Nexa — dữ liệu vẫn còn nguyên.',
   },
   MCP_SERVER_UNAVAILABLE: {
     message: 'Không khởi động hoặc kết nối được MCP Atlassian.',
@@ -366,6 +388,11 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCode, ErrorMeta>> = {
     message: 'Không khởi động được dịch vụ đăng nhập Codex trên máy.',
     retryable: true,
     hint: 'Cài hoặc cập nhật Codex CLI, rồi mở lại Nexa và thử đăng nhập lần nữa.',
+  },
+  CHATGPT_CODEX_VERSION_UNSUPPORTED: {
+    message: 'Phiên bản Codex CLI trên máy chưa được Nexa kiểm tra.',
+    retryable: false,
+    hint: 'Cài đúng phiên bản Codex CLI mà IT chỉ định, rồi mở lại Nexa.',
   },
   CHATGPT_MODEL_CATALOG_UNAVAILABLE: {
     message: 'Không tải được danh sách model Codex của tài khoản ChatGPT.',
@@ -495,6 +522,16 @@ export const ERROR_CATALOG: Readonly<Record<ErrorCode, ErrorMeta>> = {
     message: 'Không thể gửi tài liệu tới một model bên ngoài tổ chức.',
     retryable: false,
     hint: 'Hãy chọn một model chạy qua LiteLLM nội bộ. Nếu bạn thực sự cần gửi tài liệu ra ngoài, bộ phận an toàn thông tin phải cho phép model đó trước.',
+  },
+  TOOL_TARGET_UNVERIFIED: {
+    message: 'Không đọc được đối tượng sắp bị xoá vĩnh viễn, nên Nexa không cho xoá.',
+    retryable: false,
+    hint: 'Kiểm tra lại mã hoặc ID và quyền đọc của tài khoản. Nexa chỉ cho xoá thứ nó hiện được tên.',
+  },
+  EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION: {
+    message: 'Hội thoại này đã đọc dữ liệu Outlook, Teams hoặc ServiceDesk Plus.',
+    retryable: false,
+    hint: 'Lịch sử của nó chỉ được gửi tới model nội bộ. Hãy giữ model LiteLLM, hoặc mở một hội thoại mới để dùng model bên ngoài.',
   },
   MODEL_DOES_NOT_SUPPORT_IMAGES: {
     message: 'Model đang chọn không đọc được ảnh.',

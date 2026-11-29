@@ -22,6 +22,7 @@ const WORKSPACE_PACKAGES = [
   'microsoft-graph',
   'connection-config',
   'daily-briefing',
+  'startup-tasks',
   'document-checklist',
   'document-processor',
   'agent-runtime',
@@ -35,6 +36,7 @@ const WORKSPACE_PACKAGES = [
 const alias: Record<string, string> = {
   '@nexa/shared-types/renderer': r('./packages/shared-types/src/renderer.ts'),
   '@nexa/shared-types/channels': r('./packages/shared-types/src/channels.ts'),
+  '@nexa/ba-kit/landscape': r('./packages/ba-kit/src/landscape/index.ts'),
   ...Object.fromEntries(
     WORKSPACE_PACKAGES.map((name) => [`@nexa/${name}`, r(`./packages/${name}/src/index.ts`)]),
   ),

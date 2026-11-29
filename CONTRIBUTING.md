@@ -63,6 +63,11 @@ duyệt; một giả định nằm trong code là một quả mìn.
 
 Quyết định lớn về kiến trúc thì thêm ADR trong `docs/architecture/adr/`.
 
+Tích hợp một **tiến trình hay dịch vụ bên ngoài mới** (một CLI, một MCP server, một API của bên
+thứ ba) luôn cần openspec change, và cần ADR nếu nó thêm một đường dữ liệu ra khỏi máy — trước khi
+vào nhánh chính. Codex app-server từng vào repo mà không có cả hai; rủi ro của nó chỉ lộ ra khi phản
+biện (ADR 0014).
+
 ## Tài liệu thiết kế
 
 `Nexa_Tai_lieu_thiet_ke_va_trien_khai_MVP_v1.1.docx` là **bản gốc có thẩm quyền** và không nằm

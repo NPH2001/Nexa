@@ -65,7 +65,8 @@ export function AgentSelector(props: {
       <option value="">Agent: Mặc định</option>
       {options.map((agent) => (
         <option key={agent.id} value={agent.id}>
-          {agent.icon} {agent.name}
+          {/* <option> chỉ chứa chữ: không đặt emoji vào đây (máy thiếu font emoji hiện ô trống). */}
+          {agent.name}
           {agent.archived ? ' (đã lưu trữ)' : ''}
         </option>
       ))}

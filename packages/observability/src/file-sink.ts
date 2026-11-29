@@ -1,4 +1,12 @@
-import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync, statSync, unlinkSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import type { LogRecord, LogSink } from './logger.js'
 
@@ -10,7 +18,10 @@ export interface FileSinkOptions {
   readonly maxBytes?: number
   /** Số file lịch sử giữ lại. */
   readonly maxFiles?: number
-  /** §8.3 "Log debug 7–14 ngày". */
+  /**
+   * §8.3 "Log debug 7–14 ngày". Chỉ dùng cho lần dọn lúc khởi tạo — khi đó settings chưa được nạp;
+   * sau đó nơi gọi dọn theo `logRetentionDays` của người dùng bằng `prune()`.
+   */
   readonly retentionDays?: number
 }
 
@@ -25,7 +36,6 @@ export class FileSink implements LogSink {
   private readonly baseName: string
   private readonly maxBytes: number
   private readonly maxFiles: number
-  private readonly retentionDays: number
   private currentPath: string
   /** Khi ổ đĩa hỏng/không ghi được: chuyển sang im lặng thay vì làm sập app. */
   private disabled = false
@@ -35,12 +45,11 @@ export class FileSink implements LogSink {
     this.baseName = opts.baseName ?? 'nexa'
     this.maxBytes = opts.maxBytes ?? 8 * 1024 * 1024
     this.maxFiles = opts.maxFiles ?? 5
-    this.retentionDays = opts.retentionDays ?? 14
     this.currentPath = join(this.dir, `${this.baseName}.log`)
 
     try {
       mkdirSync(this.dir, { recursive: true })
-      this.pruneOld()
+      this.prune(opts.retentionDays ?? 14)
     } catch {
       this.disabled = true
     }
@@ -82,10 +91,17 @@ export class FileSink implements LogSink {
     renameSync(this.currentPath, join(this.dir, `${this.baseName}.1.log`))
   }
 
-  /** Xoá log quá hạn (§8.3). Chạy lúc khởi tạo. */
-  private pruneOld(): void {
-    const cutoff = Date.now() - this.retentionDays * 24 * 60 * 60 * 1000
-    for (const name of readdirSync(this.dir)) {
+  /** Xoá log quá hạn (§8.3). Gọi lúc khởi tạo và theo nhịp dọn dữ liệu (phản biện trục 6, O2). */
+  prune(retentionDays: number): void {
+    if (this.disabled) return
+    const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000
+    let names: string[]
+    try {
+      names = readdirSync(this.dir)
+    } catch {
+      return // Gọi từ timer: thư mục tạm không đọc được thì lần sau dọn tiếp, không làm sập app.
+    }
+    for (const name of names) {
       if (!name.startsWith(this.baseName) || !name.endsWith('.log')) continue
       const full = join(this.dir, name)
       try {

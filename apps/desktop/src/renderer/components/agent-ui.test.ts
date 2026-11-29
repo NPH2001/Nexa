@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { AGENT_ICONS } from '@nexa/shared-types/renderer'
 import type { Agent, ToolPreset } from '@nexa/shared-types/renderer'
 import {
+  AGENT_ICON_VIEW,
   AGENT_INSTRUCTIONS_LIMIT,
   AGENT_NAME_LIMIT,
   TOOL_CEILING_LABELS,
@@ -201,5 +203,18 @@ describe('chọn agent cho hội thoại', () => {
 
   it('mô tả agent đang áp gồm tên và trần tool', () => {
     expect(describeActiveAgent(agent())).toBe('Trợ lý BA · Redmine — chỉ đọc')
+  })
+})
+
+describe('biểu tượng agent', () => {
+  it('mọi giá trị lưu trữ đều có hình vẽ và nhãn, không thừa không thiếu', () => {
+    expect(Object.keys(AGENT_ICON_VIEW).sort()).toEqual([...AGENT_ICONS].sort())
+    for (const icon of AGENT_ICONS) expect(AGENT_ICON_VIEW[icon].label.trim()).not.toBe('')
+  })
+
+  it('không có hai biểu tượng trùng hình hoặc trùng nhãn', () => {
+    const views = AGENT_ICONS.map((icon) => AGENT_ICON_VIEW[icon])
+    expect(new Set(views.map((v) => v.icon)).size).toBe(AGENT_ICONS.length)
+    expect(new Set(views.map((v) => v.label)).size).toBe(AGENT_ICONS.length)
   })
 })

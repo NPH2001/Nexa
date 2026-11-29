@@ -15,6 +15,7 @@ import type {
 import { api } from '../bridge.js'
 import { DestructiveActionDialog } from './DestructiveActionDialog.js'
 import { BankChecklistPanel } from './BankChecklistPanel.js'
+import { LandscapeTab } from './LandscapeTab.js'
 import { InlineError, LoadingSkeleton } from './StateBlocks.js'
 import type { Toast } from './Toasts.js'
 import {
@@ -40,12 +41,12 @@ import {
 /**
  * Đích **Nghiệp vụ** — bề mặt BA duy nhất (openspec `add-ba-workbench` D9).
  *
- * Các công cụ nằm trong bốn tab của đích này. Ngoại lệ duy nhất là liên kết cam kết ↔ hồ sơ
+ * Các công cụ nằm trong năm tab của đích này. Ngoại lệ duy nhất là liên kết cam kết ↔ hồ sơ
  * (openspec `connect-today-commitments-and-cases`): Hôm nay và Mục tiêu chỉ hiện tên hồ sơ và
  * nút mở về đây; nội dung hồ sơ vẫn chỉ nằm trong tab Hồ sơ.
  */
 
-type Tab = 'knowledge' | 'documents' | 'checklists' | 'templates'
+type Tab = 'knowledge' | 'documents' | 'checklists' | 'templates' | 'landscape'
 
 const CATEGORY_OPTIONS: readonly BaKnowledgeCategoryName[] = [
   'domain',
@@ -141,6 +142,15 @@ export function BaWorkbenchView(props: {
         >
           Mẫu
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'landscape'}
+          className={`tab ${tab === 'landscape' ? 'active' : ''}`}
+          onClick={() => setTab('landscape')}
+        >
+          Kiến trúc
+        </button>
       </div>
 
       {tab === 'knowledge' ? (
@@ -155,6 +165,8 @@ export function BaWorkbenchView(props: {
           onError={props.onError}
           onToast={props.onToast}
         />
+      ) : tab === 'landscape' ? (
+        <LandscapeTab onError={props.onError} onToast={props.onToast} />
       ) : (
         <TemplatesTab onError={props.onError} />
       )}

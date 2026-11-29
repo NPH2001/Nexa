@@ -223,7 +223,7 @@ không phình vô hạn qua một phiên làm việc dài; chạm trần thì xo
 `data:purge` (`apps/desktop/src/main/ipc.ts`) để không giữ plaintext của dữ liệu vừa xoá trong RAM
 lâu hơn cần thiết.
 
-**Chưa giải quyết tận gốc:** đây chỉ là cache hiệu năng cho các lần search *lặp lại* trên cùng
+**Chưa giải quyết tận gốc:** đây chỉ là cache hiệu năng cho các lần search _lặp lại_ trên cùng
 lịch sử — lần search đầu tiên trên một tập message chưa từng quét vẫn phải giải mã toàn bộ, nên
 **không thay đổi trần `maxMessagesScanned`/`budgetMs`** và không giúp gì cho lần search đầu tiên
 sau khi mở app. Nếu cần scale thật sự cho lần search đầu (ví dụ >50.000 message ngay từ đầu),
@@ -450,6 +450,10 @@ tuỳ chọn thì biện pháp giảm thiểu gần như không có tác dụng.
 **bật được từ file policy** (`resources/policy.json`, IT ghi đè lúc phân phối), mặc định rỗng =
 không giới hạn. Đề nghị ATTT bắt buộc điền.
 
+> **2026-11-29:** "rỗng = không giới hạn" giờ chỉ còn áp cho đích kết nối. Link người dùng bấm
+> trong app không còn mở host lạ khi allowlist rỗng — link do model sinh từng là kênh rò dữ liệu
+> (phản biện trục 1, F5). D2 về đích kết nối giữ nguyên.
+
 ### D3. §21 "Cài và gỡ trên Windows không cần quyền admin"
 
 NSIS per-user install làm được. Nhưng MSI cho IT phân phối tập trung thì **cần** admin. Hai mục tiêu
@@ -667,6 +671,11 @@ Nếu mạng nội bộ chặn ra ngoài trừ qua proxy thì kết nối này s
 ## G. Mở toàn bộ 98 tool MCP Atlassian — sai lệch có chủ ý so với thiết kế (2026-08-22)
 
 ### G1. 🔴 Bật mặc định mọi feature flag Jira/Confluence write + mở khoá tool DESTRUCTIVE
+
+> **Xác nhận lại 2026-11-29 — giữ nguyên.** Phản biện trục 7 (P1,
+> `docs/security/review-axis-7-scope-process.md`) đưa lại G1 kèm bằng chứng mới: hộp thoại xác nhận
+> mà G1 dựa vào từng ẩn trường ở 12 tool ghi (T1), chỉ hiện ID thô khi xoá (A1), và renderer tự
+> duyệt được (A3) — cả ba đã sửa trước khi hỏi. Chủ sở hữu sản phẩm chọn giữ G1, không đổi code.
 
 **Yêu cầu:** chủ sở hữu sản phẩm yêu cầu "full quyền sử dụng 98 tool" của gateway MCP Atlassian,
 ngày 2026-08-22. Đã hỏi rõ phạm vi trước khi làm — người yêu cầu chọn phương án rộng nhất: đổi
@@ -888,13 +897,13 @@ gửi — áp cho cả đường Chat, nên nó cần ATTT xem lại chứ khôn
 
 **Hệ quả cần ATTT duyệt trước khi phát hành:**
 
-| Vấn đề                                                        | Trạng thái                                                            |
-| ------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Ảnh nội bộ có thể tới provider **ngoài** tổ chức              | Áp cùng cổng fail-closed như tài liệu (F1) — phải allowlist tường minh |
-| Ảnh mang EXIF/GPS/số sê-ri máy                                | **Đã gỡ** trước khi mã hoá base64; gỡ thất bại thì không gửi          |
-| Ảnh chụp màn hình mang dữ liệu ngoài chủ ý người gửi          | **Không có biện pháp tự động.** Vẫn là rủi ro còn lại                  |
-| LiteLLM có ghi usage cho nội dung ảnh không                   | Chưa xác minh với hạ tầng thật (cùng nhóm với C2)                     |
-| Ảnh nằm lại trên đĩa                                          | Không. `§8.1` được giữ: base64 cũng là bản sao, và không có chỗ lưu   |
+| Vấn đề                                               | Trạng thái                                                             |
+| ---------------------------------------------------- | ---------------------------------------------------------------------- |
+| Ảnh nội bộ có thể tới provider **ngoài** tổ chức     | Áp cùng cổng fail-closed như tài liệu (F1) — phải allowlist tường minh |
+| Ảnh mang EXIF/GPS/số sê-ri máy                       | **Đã gỡ** trước khi mã hoá base64; gỡ thất bại thì không gửi           |
+| Ảnh chụp màn hình mang dữ liệu ngoài chủ ý người gửi | **Không có biện pháp tự động.** Vẫn là rủi ro còn lại                  |
+| LiteLLM có ghi usage cho nội dung ảnh không          | Chưa xác minh với hạ tầng thật (cùng nhóm với C2)                      |
+| Ảnh nằm lại trên đĩa                                 | Không. `§8.1` được giữ: base64 cũng là bản sao, và không có chỗ lưu    |
 
 **Biện pháp đã dựng để việc rò rỉ không xảy ra do vô tình:**
 
@@ -1092,6 +1101,7 @@ không có công tắc nào, và mặc định chặt hơn là có chủ ý.
 ### N3. 🔴 Chưa đối chiếu với máy chủ SDP thật (task 2.1)
 
 **Đã giả định:**
+
 - Tra technician bằng `GET /api/v3/technicians` với `search_fields.login_name`, khớp `login_name`
   hoặc `email_id` không phân biệt hoa thường.
 - PAT sai trả HTTP 401 hoặc `status_code` 4002 (`UNAUTHORISED`).
@@ -1104,6 +1114,7 @@ Cần một PAT thử (ngoài repo) để chạy probe và lưu fixture đã b�
 ### N4. 🔴 App registration Entra và tenant thật (task 3.7, 7.4)
 
 **Cần IT:**
+
 - Thêm `microsoft365.clientId`/`tenantId` vào `policy.json`.
 - Khai redirect URI của broker (`ms-appx-web://Microsoft.AAD.BrokerPlugin/<clientId>`) và bật
   "Allow public client flows".

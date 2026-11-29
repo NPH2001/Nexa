@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeCheckInReason, greetingForHour } from './TodayView.js'
+import { describeCheckInReason, greetingForHour } from './today-ui.js'
 
 describe('TodayView helpers', () => {
   it.each([

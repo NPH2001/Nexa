@@ -6,7 +6,7 @@ import {
   BaKnowledgeRepository,
   BaReviewRepository,
 } from '@nexa/local-store'
-import { DEFAULT_APP_SETTINGS } from '@nexa/shared-types'
+import { DEFAULT_APP_SETTINGS, type LlmProvider } from '@nexa/shared-types'
 import type { ChatRequest, ChatResult } from '@nexa/llm-client'
 import { BaReviewService, type ReviewLlm } from './ba-review.js'
 import { EMPTY_BA_STANDARDS, type BaStandards } from './ba-standards.js'
@@ -51,7 +51,10 @@ function model(): BaDocModel {
   }
 }
 
-function setup(store: TempStore, opts: { llm?: FakeLlm; standards?: BaStandards } = {}) {
+function setup(
+  store: TempStore,
+  opts: { llm?: FakeLlm; standards?: BaStandards; provider?: LlmProvider } = {},
+) {
   const documents = new BaDocumentRepository(store.store)
   const knowledge = new BaKnowledgeRepository(store.store)
   const reviews = new BaReviewRepository(store.store)
@@ -65,7 +68,7 @@ function setup(store: TempStore, opts: { llm?: FakeLlm; standards?: BaStandards 
     reviews,
     activity,
     standards: () => opts.standards ?? EMPTY_BA_STANDARDS,
-    resolveModel: () => ({ modelId: 'model-a', provider: 'litellm' }),
+    resolveModel: () => ({ modelId: 'model-a', provider: opts.provider ?? 'litellm' }),
     buildLlmClient: () => llm,
     settings: () => DEFAULT_APP_SETTINGS,
     logger: store.store.log,
@@ -335,5 +338,22 @@ describe('áp dụng một finding', () => {
     const logged = ctx.sink.asText()
     expect(logged).toContain('ba-review-finding-applied')
     expect(logged).not.toContain('gửi thông báo cho kho')
+  })
+})
+
+/**
+ * Phản biện trục 1, F3 — đã sửa qua `openOneShotModel` (trục 4, K1).
+ * Gợi ý câu chữ gửi tóm tắt item BA tới model mặc định mà không kiểm provider.
+ */
+describe('ranh giới dữ liệu (F3)', () => {
+  it('không gửi nội dung item BA tới provider ngoài tổ chức', async () => {
+    ctx = makeTempStore()
+    const { service, documentId, llm } = setup(ctx, { provider: 'openai' })
+    const target = service.run(documentId).findings.find((f) => f.ruleId === 'R-UC-03')
+
+    await service
+      .suggestWording(documentId, { ruleId: 'R-UC-03', itemId: target?.itemId ?? null })
+      .catch(() => undefined)
+    expect(llm.requests).toHaveLength(0)
   })
 })

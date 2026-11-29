@@ -1067,3 +1067,83 @@ describe('migration v2 — nâng cấp từ một DB v1 có dữ liệu', () => 
     expect(repo.getDefaultModel(ctx.profileId)?.modelId).toBe('model-noi-bo')
   })
 })
+
+describe('nhãn phạm vi dữ liệu của hội thoại (migration v18, F2)', () => {
+  it('mặc định là standard và chỉ nâng được, không hạ', () => {
+    ctx = makeTempStore()
+    const repo = new ConversationRepository(ctx.store)
+    const conv = repo.create(ctx.profileId, 'Mail sáng nay', null)
+    const other = repo.create(ctx.profileId, 'Hội thoại khác', null)
+
+    expect(repo.isInternalOnly(conv.id)).toBe(false)
+    repo.markInternalOnly(conv.id)
+    repo.markInternalOnly(conv.id)
+
+    expect(repo.isInternalOnly(conv.id)).toBe(true)
+    expect(repo.isInternalOnly(other.id)).toBe(false)
+    repo.setModel(conv.id, { modelId: 'model-b', provider: 'litellm' })
+    expect(repo.isInternalOnly(conv.id)).toBe(true)
+  })
+
+  it('CHECK chặn giá trị lạ ở tầng DB', () => {
+    ctx = makeTempStore()
+    const conv = new ConversationRepository(ctx.store).create(ctx.profileId, 'x', null)
+    expect(() =>
+      ctx!.store.handle
+        .prepare("UPDATE conversations SET data_scope = 'public' WHERE id = ?")
+        .run(conv.id),
+    ).toThrow()
+  })
+})
+
+/**
+ * Phản biện trục 6, O1: quy trình thu hồi (`docs/operations/release-recall.md`) bảo người dùng cài
+ * lại bản CŨ. Nếu bản bị thu hồi có migration, bản cũ gặp DB mới hơn nó.
+ */
+describe('DB có schema mới hơn app (T14, O1)', () => {
+  function storeFromNewerApp(): { path: string; cleanup: () => void } {
+    const ctx = makeTempStore()
+    ctx.store.handle
+      .prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)')
+      .run(LATEST_SCHEMA_VERSION + 1, 'from-a-newer-app', new Date().toISOString())
+    ctx.store.close()
+    return { path: ctx.dbPath, cleanup: ctx.cleanup }
+  }
+
+  function reopen(path: string): unknown {
+    try {
+      LocalStore.open({
+        path,
+        cipher: testCipher(),
+        logger: testLogger().logger,
+        driver: 'node:sqlite',
+      })
+    } catch (error) {
+      return error
+    }
+    return null
+  }
+
+  it('từ chối mở và không ghi gì vào DB', () => {
+    const db = storeFromNewerApp()
+    const before = readFileSync(db.path)
+
+    expect(reopen(db.path)).toBeInstanceOf(Error)
+    expect(readFileSync(db.path).equals(before)).toBe(true)
+    db.cleanup()
+  })
+
+  /**
+   * O1: từng ném `LOCAL_DB_LOCKED` ("Đóng các phiên bản Nexa khác đang chạy rồi thử lại",
+   * retryable) — sai nguyên nhân, vì Nexa đã giữ khoá một instance và thử lại không bao giờ được.
+   */
+  it('lỗi nói đúng nguyên nhân: bản Nexa này cũ hơn dữ liệu', () => {
+    const db = storeFromNewerApp()
+
+    const error = reopen(db.path) as { code?: string; retryable?: boolean }
+
+    expect(error.code).toBe('LOCAL_DB_NEWER_THAN_APP')
+    expect(error.retryable).toBe(false)
+    db.cleanup()
+  })
+})

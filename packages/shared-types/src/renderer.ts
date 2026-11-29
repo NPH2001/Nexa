@@ -6,7 +6,13 @@
  */
 export { PROVIDER_LABELS, isExternalProvider, isProviderAllowedByPolicy } from './provider.js'
 export { RETENTION_CHOICES, THEME_CHOICES } from './ui-constants.js'
-export { AGENT_ICONS } from './domain.js'
+export {
+  AGENT_ICONS,
+  STARTUP_TASK_FEEDS_MAX,
+  STARTUP_TASK_INSTRUCTIONS_MAX,
+  STARTUP_TASK_NAME_MAX,
+  STARTUP_TASKS_PER_PROFILE_MAX,
+} from './domain.js'
 export type { ThemePreference } from './ui-constants.js'
 
 /**
@@ -119,6 +125,14 @@ export type {
   ToolPreview,
   M365State,
   M365Status,
+  StartupFeedError,
+  StartupFeedErrorCode,
+  StartupTask,
+  StartupTaskEntry,
+  StartupTaskRun,
+  StartupTaskRunStatus,
+  StartupTaskSaveResult,
+  StartupTaskView,
 } from './domain.js'
 export type { ToolPreset } from './tools.js'
 export type { ChatModelProvider, LlmProvider } from './provider.js'
@@ -132,6 +146,7 @@ export type {
   McpStatusEvent,
   NavigateEvent,
   NavigateView,
+  StartupTasksChangedEvent,
   ToolStatusEvent,
 } from './ipc.js'
 export type { Envelope, ErrorEnvelope } from './result.js'

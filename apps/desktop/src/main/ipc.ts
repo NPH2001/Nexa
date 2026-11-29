@@ -25,6 +25,7 @@ import {
   renderMermaid,
   summarizeModel,
   analyzeSimilarity,
+  landscapeSchema,
 } from '@nexa/ba-kit'
 import type { ChatController } from './chat-controller.js'
 import type { NexaServices } from './services.js'
@@ -181,7 +182,6 @@ async function applyAgentModel(
             provider: 'chatgpt' as const,
           }
         : services.models.resolveForConversation(agent.modelId, agent.modelProvider)
-    if (agent.modelProvider === 'chatgpt' && !services.policy.allowDirectOpenAi) return
     services.conversations.setModel(conversationId, {
       modelId: model.modelId,
       provider: model.provider,
@@ -210,6 +210,7 @@ function buildHandlers(ctx: IpcContext): HandlerMap {
     ...registerCheckInHandlers(ctx),
     ...registerActivityHandlers(ctx),
     ...registerBriefingHandlers(ctx),
+    ...registerStartupTaskHandlers(ctx),
     ...registerBaHandlers(ctx),
     ...registerChatHandlers(ctx),
     ...registerFileHandlers(ctx),
@@ -254,22 +255,9 @@ function registerChatGptHandlers(ctx: IpcContext): HandlersOf<'chatgpt'> {
 
   return {
     'chatgpt:status': () => services.chatgpt.status(),
-    'chatgpt:models': () => {
-      if (!services.policy.allowDirectOpenAi) {
-        throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
-          safeDetail: 'managed ChatGPT model catalog is disabled by organisation policy',
-        })
-      }
-      return services.chatgpt.models()
-    },
-    'chatgpt:login': () => {
-      if (!services.policy.allowDirectOpenAi) {
-        throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
-          safeDetail: 'managed ChatGPT login is disabled by organisation policy',
-        })
-      }
-      return services.chatgpt.login()
-    },
+    // Cổng policy nằm trong `ChatGptAccountService` (phản biện trục 4, K3).
+    'chatgpt:models': () => services.chatgpt.models(),
+    'chatgpt:login': () => services.chatgpt.login(),
     // Cho phép đăng xuất kể cả khi policy vừa đổi để người dùng luôn gỡ được phiên cũ.
     'chatgpt:logout': () => services.chatgpt.logout(),
   }
@@ -339,11 +327,6 @@ function registerConversationHandlers(ctx: IpcContext): HandlersOf<'conversation
         offset: input.offset,
       }),
     'conversation:create': async (input) => {
-      if (input.modelProvider === 'chatgpt' && !services.policy.allowDirectOpenAi) {
-        throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
-          safeDetail: 'managed ChatGPT conversation creation is disabled by organisation policy',
-        })
-      }
       const model =
         input.modelId === null || input.modelProvider === null
           ? null
@@ -696,6 +679,27 @@ function registerBriefingHandlers(ctx: IpcContext): HandlersOf<'briefing'> {
   }
 }
 
+// ── Công việc tự động lúc mở app ────────────────────────────────────
+/**
+ * Hàng rào cờ `features.startupTasks` và kiểm quyền sở hữu nằm trong `StartupTaskService`, để
+ * lượt chạy lúc khởi động (không đi qua IPC) cũng chịu đúng một cổng.
+ */
+function registerStartupTaskHandlers(ctx: IpcContext): HandlersOf<'startupTask'> {
+  const { services } = ctx
+
+  return {
+    'startupTask:list': () => services.startupTasks.list(),
+    'startupTask:save': (input) => services.startupTasks.save(input),
+    'startupTask:delete': (input) => {
+      services.startupTasks.delete(input.id)
+      return { ok: true }
+    },
+    'startupTask:setEnabled': (input) => services.startupTasks.setEnabled(input.id, input.enabled),
+    'startupTask:runNow': (input) => services.startupTasks.runNow(input.id),
+    'startupTask:followUp': (input) => services.startupTasks.followUp(input.id),
+  }
+}
+
 // ── BA workbench ────────────────────────────────────────────────────
 function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
   const { services } = ctx
@@ -1023,6 +1027,22 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
       })
       return { reviewId: result.reviewId, ...result.report }
     },
+    'ba:landscape:get': () => {
+      requireBa()
+      return services.baLandscapes.get(services.profileId)
+    },
+    'ba:landscape:save': (input) => {
+      requireBa()
+      // Renderer đã validate bằng cùng schema, nhưng renderer không đáng tin (§5.3).
+      const parsed = landscapeSchema.safeParse(input.landscape)
+      if (!parsed.success) {
+        throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
+          safeDetail: `invalid landscape: ${parsed.error.issues[0]?.message ?? 'unknown'}`,
+        })
+      }
+      services.baLandscapes.save(services.profileId, parsed.data)
+      return parsed.data
+    },
     'ba:document:setTemplate': (input) => {
       requireBaDocumentForCurrentProfile(input.id)
       if (input.templateId === null) {
@@ -1166,8 +1186,8 @@ function registerToolHandlers(ctx: IpcContext): HandlersOf<'tool'> {
   const { services, chat } = ctx
 
   return {
-    'tool:approve': (input) => {
-      chat.approve(input.operationId, input.payloadHash)
+    'tool:approve': async (input) => {
+      await chat.approve(input.operationId, input.payloadHash)
       return { ok: true }
     },
     'tool:cancel': (input) => {
@@ -1338,12 +1358,14 @@ function registerDataHandlers(ctx: IpcContext): HandlersOf<'data'> {
   const { services } = ctx
 
   return {
-    'data:purge': (input) => {
+    'data:purge': async (input) => {
       services.store.purgeProfile(services.profileId)
       services.search.clear()
       // Snapshot Redmine và đoạn dẫn trong RAM có thể mang tiêu đề cam kết/hồ sơ vừa bị purge.
       services.briefing.invalidate()
       if (input.alsoDeleteCredentials) services.security.purgeAllSecrets()
+      // Codex giữ prompt dạng rõ và token ChatGPT trong `codex-home` (phản biện trục 3, S1).
+      await services.chatgpt.purgeLocalData(input.alsoDeleteCredentials)
       services.logger.security(SECURITY_EVENTS.dataPurged, {
         includedCredentials: input.alsoDeleteCredentials,
       })

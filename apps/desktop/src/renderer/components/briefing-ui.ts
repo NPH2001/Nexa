@@ -169,6 +169,38 @@ export function briefingSourceNotices(
   return rows
 }
 
+/**
+ * Tách dòng báo nguồn thành hai loại. `problems` là nguồn đang hỏng hoặc bị chặn, hiện từng dòng
+ * ở đầu bản tin. `unconfigured` là nguồn người dùng chưa từng kết nối, gom thành một dòng ở cuối.
+ * Chưa kết nối là trạng thái bình thường, không được đứng chắn trước việc thật.
+ */
+export function partitionBriefingNotices(rows: readonly BriefingSourceNoticeRow[]): {
+  problems: BriefingSourceNoticeRow[]
+  unconfigured: BriefingSourceNoticeRow[]
+} {
+  const isUnconfigured = (row: BriefingSourceNoticeRow): boolean =>
+    row.status === 'not_configured' && row.source !== 'commitment'
+  return {
+    problems: rows.filter((row) => !isUnconfigured(row)),
+    unconfigured: rows.filter(isUnconfigured),
+  }
+}
+
+/**
+ * Câu gom các nguồn chưa kết nối, nêu tên từng nguồn: "Chưa kết nối Redmine và ServiceDesk Plus
+ * nên bản tin chưa có việc từ các nguồn này." `null` khi không có nguồn nào.
+ */
+export function unconfiguredSummary(rows: readonly BriefingSourceNoticeRow[]): string | null {
+  const names = rows.map((row) =>
+    row.source === 'm365' ? 'Microsoft 365' : SOURCE_NAMES[row.source],
+  )
+  if (names.length === 0) return null
+  const last = names[names.length - 1] as string
+  const joined = names.length === 1 ? last : `${names.slice(0, -1).join(', ')} và ${last}`
+  const from = names.length === 1 ? 'nguồn này' : 'các nguồn này'
+  return `Chưa kết nối ${joined} nên bản tin chưa có việc từ ${from}.`
+}
+
 /** `true` khi một nguồn im lặng vì hỏng chứ không phải vì hết việc. */
 export function isBriefingSourceBroken(source: BriefingSourceStateView): boolean {
   return source.status !== 'ok' && source.status !== 'empty'

@@ -152,6 +152,17 @@ export const featureFlagsSchema = z.object({
    * preview và xác nhận.
    */
   baWorkbench: z.boolean().default(false),
+  /**
+   * Công việc tự động chạy lúc mở app: tải feed RSS/Atom người dùng nhập rồi tóm tắt
+   * (openspec `add-startup-tasks`).
+   *
+   * Mặc định TẮT: đây là bề mặt sản phẩm mới và là kết nối ra internet tới domain do NGƯỜI DÙNG
+   * chọn — khác mọi kết nối khác của Nexa, vốn trỏ vào hệ thống của tổ chức. Nằm trong
+   * `features` để IT khoá được qua `forcedFeatures`.
+   *
+   * TẮT ⇒ không tải feed, không gọi model, IPC `startupTasks:*` từ chối, UI ẩn.
+   */
+  startupTasks: z.boolean().default(false),
 })
 export type FeatureFlags = z.infer<typeof featureFlagsSchema>
 

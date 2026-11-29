@@ -617,8 +617,13 @@ export function App(): React.JSX.Element {
           <TodayView
             conversations={conversations}
             baEnabled={settings?.features.baWorkbench === true}
+            startupTasksEnabled={settings?.features.startupTasks === true}
             restoreScrollTop={todayRestore}
             onOpenConversation={(id) => void selectConversation(id)}
+            onOpenNewConversation={(id) => {
+              void refreshConversations()
+              void selectConversation(id)
+            }}
             onCreateConversation={() => void createConversation()}
             onOpenGoals={() => changeView('goals')}
             onOpenCommitment={(id, scrollTop) =>

@@ -115,7 +115,7 @@ describe('BankChecklistService', () => {
     const llm = new FakeLlm([])
     const { service, build } = makeService(llm, 'openai')
     await expect(service.extract(processedDocument)).rejects.toMatchObject({
-      code: 'VALIDATION_FAILED',
+      code: 'EXTERNAL_MODEL_NOT_ALLOWED_FOR_DOCUMENTS',
     })
     expect(build).not.toHaveBeenCalled()
   })

@@ -60,8 +60,10 @@ Get-AuthenticodeSignature Nexa-1.0.0.msi | Format-List Status, SignerCertificate
 
 ```jsonc
 {
-  // §11.2 — allowlist domain. RỖNG NGHĨA LÀ KHÔNG GIỚI HẠN.
+  // §11.2 — allowlist domain. Với ĐÍCH KẾT NỐI: RỖNG NGHĨA LÀ KHÔNG GIỚI HẠN.
   // Đây là biện pháp giảm thiểu chính cho rủi ro "người dùng nhập URL giả, PAT bay sai đích".
+  // Với LINK người dùng bấm (câu trả lời, bản tin): chỉ mở host Microsoft, host của kết nối đã
+  // cấu hình và host trong danh sách này — rỗng thì KHÔNG mở host lạ (phản biện trục 1, F5).
   // Đề nghị ATTT bắt buộc điền — xem OPEN-QUESTIONS D2.
   // Nếu allowDirectOpenAi=true thì phải thêm api.openai.com — nếu không, kết nối đó sẽ bị
   // chặn bởi chính allowlist này.
@@ -121,17 +123,18 @@ Hữu ích khi làm hồ sơ phê duyệt phần mềm:
 | Truy cập mạng tới LiteLLM         | ✔        |                                                   |
 | Truy cập mạng tới Jira/Confluence | —        | Chỉ khi dùng tính năng Atlassian                  |
 | **Runtime MCP Atlassian**         | —        | ⚠️ Package chưa được chốt — xem OPEN-QUESTIONS A4 |
+| Codex CLI **0.151.x** trên `PATH` | —        | Chỉ khi dùng chat ChatGPT; bản khác bị từ chối (ADR 0014) |
 
 **A4 là việc còn treo và nó ảnh hưởng trực tiếp tới IT**: nếu MCP server là một package Python
 chạy qua `uvx`, thì máy trạm cần Python/uv. Chốt xong A4 thì phần này phải được cập nhật.
 
 ## Dữ liệu người dùng
 
-| Đường dẫn                               | Nội dung                                                  |
-| --------------------------------------- | --------------------------------------------------------- |
-| `%APPDATA%\Nexa\nexa.db`                | Hội thoại — **đã mã hoá** bằng khoá gắn tài khoản Windows |
-| `%APPDATA%\Nexa\secure\credentials.bin` | API key và PAT — bảo vệ bằng DPAPI                        |
-| `%APPDATA%\Nexa\logs\`                  | Log chẩn đoán đã che thông tin nhạy cảm, giữ 14 ngày      |
+| Đường dẫn                               | Nội dung                                                      |
+| --------------------------------------- | ------------------------------------------------------------- |
+| `%APPDATA%\Nexa\nexa.db`                | Hội thoại — **đã mã hoá** bằng khoá gắn tài khoản Windows     |
+| `%APPDATA%\Nexa\secure\credentials.bin` | API key và PAT — bảo vệ bằng DPAPI                            |
+| `%APPDATA%\Nexa\logs\`                  | Log chẩn đoán đã che thông tin nhạy cảm, giữ theo màn Dữ liệu |
 
 **Gỡ cài đặt KHÔNG xoá dữ liệu này** (`deleteAppDataOnUninstall: false`). Hội thoại là tài sản
 của người dùng; việc xoá để họ tự quyết qua Cài đặt → Dữ liệu → Xoá toàn bộ.
@@ -152,5 +155,12 @@ Khuyến nghị cho MVP: **để `autoUpdate: false` và IT tự phân phối**.
 quyền để tự cập nhật, và IT kiểm soát được phiên bản đang chạy trong tổ chức.
 
 Nếu bật auto-update, xem `docs/integration/README.md` mục 4 để biết định dạng manifest.
+
+Lưu ý: kiểm tra manifest — kể cả lệnh **thu hồi** (`rollbackTo`, `minimumSupportedVersion`) — chỉ
+chạy khi `autoUpdate` bật. Ví dụ `policy.json` ở trên ép `"autoUpdate": false`, nên với cấu hình
+đó `updateManifestUrl` không có tác dụng và không có đường chặn từ xa. Muốn giữ đường thu hồi mà
+vẫn để IT tự phân phối, ép `"autoUpdate": true`: Nexa chỉ kiểm manifest và chặn bản bị thu hồi,
+không tự tải hay cài gì (bản hiện tại không có đường tải gói: `verifyPackage` chưa được nơi nào
+gọi; bản mới chỉ được báo cho người dùng).
 
 Khi cần thu hồi một bản đã phát hành: `docs/operations/release-recall.md`.

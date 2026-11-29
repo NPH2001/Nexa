@@ -78,6 +78,7 @@ interface Harness {
     readonly chatGptResolveModel: ReturnType<typeof vi.fn>
     readonly chatGptRunTurn: ReturnType<typeof vi.fn>
     readonly sendToRenderer: ReturnType<typeof vi.fn>
+    readonly confirmDestructive: ReturnType<typeof vi.fn>
   }
 }
 
@@ -103,6 +104,7 @@ function makeHarness(opts: { agent?: Agent } = {}): Harness {
   }))
   const chatGptRunTurn = vi.fn()
   const sendToRenderer = vi.fn()
+  const confirmDestructive = vi.fn(async () => true)
   const sink = new MemorySink()
 
   const services = {
@@ -131,6 +133,8 @@ function makeHarness(opts: { agent?: Agent } = {}): Harness {
       finalizeMessage,
       recordToolCall: vi.fn(() => ({ id: 'tool-call-1' })),
       updateToolCall: vi.fn(),
+      isInternalOnly: vi.fn(() => false),
+      markInternalOnly: vi.fn(),
     },
     models: {
       resolveForConversation: vi.fn(() => ({
@@ -169,7 +173,7 @@ function makeHarness(opts: { agent?: Agent } = {}): Harness {
     isDestroyed: () => false,
     webContents: { send: sendToRenderer },
   }
-  const controller = new ChatController(services, () => window as never)
+  const controller = new ChatController(services, () => window as never, confirmDestructive)
 
   return {
     controller,
@@ -191,6 +195,7 @@ function makeHarness(opts: { agent?: Agent } = {}): Harness {
       chatGptResolveModel,
       chatGptRunTurn,
       sendToRenderer,
+      confirmDestructive,
     },
   }
 }
@@ -619,7 +624,7 @@ describe('ChatController', () => {
     const confirmationPayload = h.mocks.sendToRenderer.mock.calls.find(
       ([channel]) => channel === NEXA_EVENTS.toolConfirmation,
     )?.[1] as ConfirmationRequest
-    h.controller.approve(OPERATION_ID, confirmationPayload.payloadHash)
+    await h.controller.approve(OPERATION_ID, confirmationPayload.payloadHash)
 
     await vi.waitFor(() => {
       expect(h.mocks.activityRecord).toHaveBeenCalledWith(
@@ -984,5 +989,169 @@ describe('add-custom-agents — ghép agent vào lượt chat', () => {
     expect(h.mocks.chatGptRunTurn).toHaveBeenCalledWith(
       expect.objectContaining({ agentInstructions: 'Luôn trả lời bằng bảng.' }),
     )
+  })
+})
+
+/**
+ * Phản biện trục 1, F2. D9 chặn GỌI tool Outlook/Teams/SDP với provider ngoài; nhãn hội thoại chặn
+ * nốt đường lịch sử — nội dung model nội bộ đã đọc ở lượt trước.
+ */
+describe('ranh giới dữ liệu khi đổi provider (F2)', () => {
+  function internalOnlyHarness(): Harness {
+    const h = makeHarness()
+    vi.mocked(h.services.conversations.isInternalOnly).mockReturnValue(true)
+    return h
+  }
+
+  it('từ chối OpenAI cho hội thoại đã đọc Outlook, trước khi đổi model hay ghi message', async () => {
+    const h = internalOnlyHarness()
+    vi.mocked(h.services.models.resolveForConversation).mockReturnValue({
+      modelId: 'gpt-x',
+      provider: 'openai',
+      contextWindowTokens: 128_000,
+    } as never)
+    const tokens = ['00000000-0000-4000-8000-000000000003']
+
+    await expect(
+      h.controller.send({ ...input(tokens), modelId: 'gpt-x', modelProvider: 'openai' }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION })
+
+    expect(h.mocks.setModel).not.toHaveBeenCalled()
+    expect(h.mocks.appendMessage).not.toHaveBeenCalled()
+    expect(h.mocks.releaseAll).toHaveBeenCalledWith(tokens)
+    expect(runtimeMock.runTurn).not.toHaveBeenCalled()
+  })
+
+  it('từ chối ChatGPT/Codex cho hội thoại đã đọc Outlook', async () => {
+    const h = internalOnlyHarness()
+
+    await expect(
+      h.controller.send({ ...input(), modelId: 'gpt-5.6-sol', modelProvider: 'chatgpt' }),
+    ).rejects.toMatchObject({ code: ERROR_CODES.EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION })
+
+    expect(h.mocks.appendMessage).not.toHaveBeenCalled()
+    expect(h.mocks.chatGptRunTurn).not.toHaveBeenCalled()
+  })
+
+  it('vẫn cho model nội bộ chạy tiếp hội thoại đã gắn nhãn', async () => {
+    const h = internalOnlyHarness()
+    runtimeMock.runTurn.mockResolvedValueOnce({ text: 'ok', truncatedContextCount: 0 })
+
+    await h.controller.send(input())
+
+    await vi.waitFor(() => expect(runtimeMock.runTurn).toHaveBeenCalledOnce())
+  })
+
+  it.each([
+    ['outlook', true],
+    ['teams', true],
+    ['sdp', true],
+    ['jira', false],
+    [undefined, false],
+  ] as const)('tool của hệ thống %s ⇒ gắn nhãn chỉ-nội-bộ: %s', async (targetSystem, marked) => {
+    const h = makeHarness()
+    runtimeMock.runTurn.mockImplementationOnce(async (raw: RuntimeInput) => {
+      raw.toolCalls.begin({
+        toolName: 'some_tool',
+        riskLevel: 'READ',
+        ...(targetSystem !== undefined ? { targetSystem } : {}),
+        approvalStatus: 'not_required',
+        operationStatus: 'running',
+      })
+      return { text: 'ok', truncatedContextCount: 0 }
+    })
+
+    await h.controller.send(input())
+
+    await vi.waitFor(() => expect(h.mocks.finalizeMessage).toHaveBeenCalled())
+    if (marked) {
+      expect(h.services.conversations.markInternalOnly).toHaveBeenCalledWith(CONVERSATION_ID)
+    } else {
+      expect(h.services.conversations.markInternalOnly).not.toHaveBeenCalled()
+    }
+  })
+})
+
+/**
+ * Phản biện trục 2, A2/A3: `operationId` + `payloadHash` mà `tool:approve` cần đều nằm trong sự
+ * kiện gửi cho renderer, nên với xoá vĩnh viễn main hỏi lại bằng thứ renderer không bấm thay được.
+ */
+describe('xác nhận hai bước cho xoá vĩnh viễn (A2/A3)', () => {
+  function previewOf(riskLevel: 'WRITE_HIGH' | 'DESTRUCTIVE') {
+    return {
+      toolName: riskLevel === 'DESTRUCTIVE' ? 'jira_delete_issue' : 'jira_update_issue',
+      targetSystem: 'jira',
+      targetSystemUrl: 'https://jira.example.com',
+      action: 'Xoá vĩnh viễn PRJ-9 — "Hợp đồng khung 2027"',
+      actingAccount: 'alice',
+      payloadFields: [],
+      changes: [],
+      impactWarning: 'Không thể hoàn tác.',
+      reversible: false,
+      riskLevel,
+    }
+  }
+
+  /** Chạy một lượt dừng ở bước xác nhận; trả về quyết định runtime nhận được. */
+  async function confirmationFor(h: Harness, riskLevel: 'WRITE_HIGH' | 'DESTRUCTIVE') {
+    let decision: Promise<unknown> = Promise.resolve(null)
+    runtimeMock.runTurn.mockImplementationOnce(async () => {
+      decision = runtimeMock.deps!.requestConfirmation(
+        {
+          operationId: OPERATION_ID,
+          payloadHash: 'b'.repeat(64),
+          conversationId: CONVERSATION_ID,
+          preview: previewOf(riskLevel),
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        } as ConfirmationRequest,
+        'request-1',
+      )
+      await decision
+      return { text: 'ok', truncatedContextCount: 0 }
+    })
+    await h.controller.send(input())
+    await vi.waitFor(() =>
+      expect(h.mocks.sendToRenderer).toHaveBeenCalledWith(
+        NEXA_EVENTS.toolConfirmation,
+        expect.objectContaining({ operationId: OPERATION_ID }),
+      ),
+    )
+    return () => decision
+  }
+
+  it('renderer bấm Xác nhận chưa đủ: người dùng chọn Huỷ ở hộp thoại native ⇒ huỷ hẳn', async () => {
+    const h = makeHarness()
+    h.mocks.confirmDestructive.mockResolvedValueOnce(false)
+    const decision = await confirmationFor(h, 'DESTRUCTIVE')
+
+    await h.controller.approve(OPERATION_ID, 'b'.repeat(64))
+
+    expect(h.mocks.confirmDestructive).toHaveBeenCalledWith(
+      expect.objectContaining({ action: expect.stringContaining('Hợp đồng khung 2027') }),
+    )
+    expect(h.mocks.guardApprove).not.toHaveBeenCalled()
+    expect(h.mocks.guardCancel).toHaveBeenCalledWith(OPERATION_ID)
+    await expect(decision()).resolves.toBe('cancelled')
+  })
+
+  it('đồng ý ở cả hai bước ⇒ guard mới ghi nhận đã duyệt', async () => {
+    const h = makeHarness()
+    const decision = await confirmationFor(h, 'DESTRUCTIVE')
+
+    await h.controller.approve(OPERATION_ID, 'b'.repeat(64))
+
+    expect(h.mocks.confirmDestructive).toHaveBeenCalledOnce()
+    expect(h.mocks.guardApprove).toHaveBeenCalledWith(OPERATION_ID, 'b'.repeat(64))
+    await expect(decision()).resolves.toBe('approved')
+  })
+
+  it('WRITE_HIGH không bị hỏi thêm', async () => {
+    const h = makeHarness()
+    const decision = await confirmationFor(h, 'WRITE_HIGH')
+
+    await h.controller.approve(OPERATION_ID, 'b'.repeat(64))
+
+    expect(h.mocks.confirmDestructive).not.toHaveBeenCalled()
+    await expect(decision()).resolves.toBe('approved')
   })
 })

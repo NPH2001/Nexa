@@ -16,6 +16,7 @@ import {
   conversationSetAgentSchema,
   memoryCreateSchema,
   memoryUpdateSchema,
+  startupTaskSaveSchema,
 } from './ipc.js'
 
 describe('memory IPC schemas', () => {
@@ -302,5 +303,43 @@ describe('agent IPC schemas', () => {
     expect(
       conversationSetAgentSchema.parse({ conversationId: id, agentId: null }).agentId,
     ).toBeNull()
+  })
+})
+
+describe('startup task IPC schemas', () => {
+  const valid = { name: '  Tin AI hôm qua ', feedUrls: [' https://a.example/feed '] }
+
+  it('cắt khoảng trắng và áp mặc định', () => {
+    expect(startupTaskSaveSchema.parse(valid)).toEqual({
+      name: 'Tin AI hôm qua',
+      instructions: '',
+      feedUrls: ['https://a.example/feed'],
+      enabled: true,
+    })
+  })
+
+  it('từ chối tên rỗng, không có feed, quá 10 feed và key lạ', () => {
+    expect(() => startupTaskSaveSchema.parse({ ...valid, name: '   ' })).toThrow()
+    expect(() => startupTaskSaveSchema.parse({ ...valid, feedUrls: [] })).toThrow()
+    expect(() =>
+      startupTaskSaveSchema.parse({
+        ...valid,
+        feedUrls: Array.from({ length: 11 }, (_, i) => `https://a.example/${String(i)}`),
+      }),
+    ).toThrow()
+    expect(() => startupTaskSaveSchema.parse({ ...valid, profileId: 'x' })).toThrow()
+  })
+
+  it('từ chối hướng dẫn quá 2000 ký tự', () => {
+    expect(() =>
+      startupTaskSaveSchema.parse({ ...valid, instructions: 'a'.repeat(2001) }),
+    ).toThrow()
+  })
+
+  it('công bố channel và event cho preload', () => {
+    expect(IPC_CHANNEL_NAMES).toEqual(
+      expect.arrayContaining(['startupTask:list', 'startupTask:runNow', 'startupTask:followUp']),
+    )
+    expect(NEXA_EVENT_NAMES).toContain(NEXA_EVENTS.startupTasksChanged)
   })
 })

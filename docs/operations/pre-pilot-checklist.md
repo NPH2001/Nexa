@@ -2,8 +2,8 @@
 
 Hiện thực T-13-16. Mười mục theo đúng Phụ lục C của tài liệu thiết kế, kèm trạng thái thật.
 
-**Trạng thái tổng: 3/10 đạt.** Bảy mục còn lại cần quyết định của tổ chức, máy Windows, hoặc
-hệ thống thật — không phải việc viết thêm mã.
+**Trạng thái tổng: 2/10 đạt** (mục 6 hạ xuống ⚠️ ngày 2026-11-29). Mục 6 cần thêm mã; bảy mục còn
+lại cần quyết định của tổ chức, máy Windows, hoặc hệ thống thật — không phải việc viết thêm mã.
 
 | # | Mục (Phụ lục C) | Trạng thái | Còn thiếu gì |
 |---|---|---|---|
@@ -12,7 +12,7 @@ hệ thống thật — không phải việc viết thêm mã.
 | 3 | Đã kiểm thử thêm/xoá/chọn model và lỗi khi key/model không hợp lệ | ⚠️ | Có test tự động (`connection-config.test.ts`, `llm-client.test.ts`) nhưng **chạy với mock**, chưa với LiteLLM thật (C2 🔴) |
 | 4 | Đã kiểm thử cấu hình Jira/Confluence URL, username, PAT và MCP tool allowlist | ⚠️ | 30 test với mock MCP server. Package thật chưa chốt (A4 🔴) |
 | 5 | Đã kiểm thử confirmation, payload hash, operation tracking và chống double-submit | ✅ | 7 kịch bản bắt buộc §17.2 đều xanh (`agent-runtime.test.ts`) |
-| 6 | Đã kiểm tra DB, file config và log không chứa prompt/file/API key/PAT dạng rõ | ✅ | Test đọc thẳng file `.db` và log để khẳng định; 44 test redaction |
+| 6 | Đã kiểm tra DB, file config và log không chứa prompt/file/API key/PAT dạng rõ | ⚠️ | `nexa.db` và `nexa.log` đạt (test đọc thẳng file; 44 test redaction). **Chưa đạt với Codex** (chat ChatGPT): `codex-home/auth.json` giữ token dạng rõ (chờ keyring, cần thử trên Windows); `logs_*.sqlite` giữ nguyên văn prompt **trong phiên** — Nexa dọn trước mỗi lần spawn và khi thoát — [phản biện trục 3, S2](../security/review-axis-3-secrets-storage.md) |
 | 7 | Đã có hướng dẫn đối chiếu request_id/operation_id với log LiteLLM và lịch sử Atlassian | ✅ | [`docs/RUNBOOK.md`](../RUNBOOK.md) |
 | 8 | Đã có hướng dẫn cài đặt, gỡ cài đặt và báo lỗi | ⚠️ | [Cho IT](it-deployment.md) đã có. **Chưa có hướng dẫn cho người dùng cuối** — xem dưới |
 | 9 | Đã có quy trình thu hồi phiên bản lỗi | ⚠️ | [`release-recall.md`](release-recall.md) đã viết, nhưng **chưa diễn tập lần nào** |

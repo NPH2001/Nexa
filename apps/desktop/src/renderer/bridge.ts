@@ -45,9 +45,13 @@ import type {
   ModelConfig,
   OrgPolicy,
   RiskLevel,
+  StartupTaskSaveResult,
+  StartupTasksChangedEvent,
+  StartupTaskView,
   ToolCallRecord,
   ToolStatusEvent,
 } from '@nexa/shared-types/renderer'
+import type { Landscape } from '@nexa/ba-kit/landscape'
 
 /**
  * Client typed cho preload bridge.
@@ -374,11 +378,31 @@ export const api = {
         call<BankDocumentEvidenceView>('ba:checklist:ingest', { id, fileToken }),
       review: (id: string) => call<BankChecklistReportView>('ba:checklist:review', { id }),
     },
+    landscape: {
+      get: () => call<Landscape>('ba:landscape:get'),
+      save: (landscape: Landscape) => call<Landscape>('ba:landscape:save', { landscape }),
+    },
   },
 
   briefing: {
     get: () => call<DailyBriefingView>('briefing:get'),
     refresh: () => call<DailyBriefingView>('briefing:refresh'),
+  },
+  /** Mọi channel bị main từ chối khi cờ `features.startupTasks` tắt — renderer ẩn UI theo cờ. */
+  startupTasks: {
+    list: () => call<StartupTaskView[]>('startupTask:list'),
+    save: (input: {
+      id?: string
+      name: string
+      instructions: string
+      feedUrls: string[]
+      enabled: boolean
+    }) => call<StartupTaskSaveResult>('startupTask:save', input),
+    delete: (id: string) => call<{ ok: true }>('startupTask:delete', { id }),
+    setEnabled: (id: string, enabled: boolean) =>
+      call<StartupTaskView>('startupTask:setEnabled', { id, enabled }),
+    runNow: (id: string) => call<StartupTaskView>('startupTask:runNow', { id }),
+    followUp: (id: string) => call<{ conversationId: string }>('startupTask:followUp', { id }),
   },
 
   checkIns: {
@@ -518,6 +542,8 @@ export const events = {
     bridge().on('nexa:mcp-status', (p) => fn(p as McpStatusEvent)),
   onCheckInsChanged: (fn: (e: CheckInsChangedEvent) => void) =>
     bridge().on('nexa:checkins-changed', (p) => fn(p as CheckInsChangedEvent)),
+  onStartupTasksChanged: (fn: (e: StartupTasksChangedEvent) => void) =>
+    bridge().on('nexa:startup-tasks-changed', (p) => fn(p as StartupTasksChangedEvent)),
   onUpdateAvailable: (fn: (e: { version: string; message: string; notes?: string }) => void) =>
     bridge().on('nexa:update-available', (p) => fn(p as Parameters<typeof fn>[0])),
   /** Deep-link từ thông báo OS và menu tray: main đã hiện cửa sổ, renderer chỉ cần đổi đích. */

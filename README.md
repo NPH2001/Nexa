@@ -18,7 +18,7 @@ tham chiếu số mục của tài liệu (ví dụ `§10.2`) để đối chi�
 > cùng cổng fail-closed như tài liệu, nhưng **cần ATTT xem lại trước khi phát hành** — xem
 > OPEN-QUESTIONS mục J1. Phần ảnh của Không gian Nghiệp vụ thì vẫn dừng.
 >
-> Trạng thái so với Phụ lục C: [`docs/operations/pre-pilot-checklist.md`](docs/operations/pre-pilot-checklist.md) — **3/10 đạt**.
+> Trạng thái so với Phụ lục C: [`docs/operations/pre-pilot-checklist.md`](docs/operations/pre-pilot-checklist.md) — **2/10 đạt**.
 
 ## Trạng thái
 

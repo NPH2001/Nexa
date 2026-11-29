@@ -14,6 +14,7 @@ import { newRequestId, type Logger } from '@nexa/observability'
 import { ERROR_CODES, NexaError, type AppSettings, type LlmProvider } from '@nexa/shared-types'
 import type { ChatRequest, ChatResult, RequestContext } from '@nexa/llm-client'
 import { z } from 'zod'
+import { openOneShotModel, stripJsonFence } from './one-shot-model.js'
 
 /**
  * Trích xuất văn xuôi thành mô hình tài liệu (D4).
@@ -85,18 +86,6 @@ export function hashSource(text: string): string {
   return createHash('sha256').update(text, 'utf8').digest('hex')
 }
 
-/**
- * Gỡ hàng rào ```json mà model hay thêm dù đã được dặn.
- *
- * Đây là dọn dẹp định dạng, KHÔNG phải sửa nội dung: nếu bên trong không phải JSON hợp lệ hay
- * không khớp schema thì vẫn bị từ chối như thường.
- */
-function stripFence(raw: string): string {
-  const trimmed = raw.trim()
-  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(trimmed)
-  return fenced?.[1]?.trim() ?? trimmed
-}
-
 export class BaExtractionJob {
   constructor(private readonly deps: BaExtractionDeps) {}
 
@@ -135,12 +124,16 @@ export class BaExtractionJob {
       })
     }
 
-    const config = this.deps.resolveModel()
-    const llm = this.deps.buildLlmClient(config.provider, this.deps.settings().llmTimeoutMs)
+    // F3: tài liệu nguồn của tri thức BA — spec `ba-knowledge-base` không cho nó ra ngoài.
+    const { modelId, llm } = openOneShotModel(
+      this.deps,
+      'internal_only',
+      this.deps.settings().llmTimeoutMs,
+    )
 
     const chunks: BaDocModel[] = []
     for (const [index, section] of sections.entries()) {
-      const parsed = await this.extractSection(llm, config.modelId, section, index)
+      const parsed = await this.extractSection(llm, modelId, section, index)
       chunks.push(
         this.namespaceSection(parsed, index, section.anchor === '' ? `#${index}` : section.anchor),
       )
@@ -227,7 +220,7 @@ export class BaExtractionJob {
   private parse(raw: string): { ok: true; model: BaDocModel } | { ok: false; issue: string } {
     let json: unknown
     try {
-      json = JSON.parse(stripFence(raw))
+      json = JSON.parse(stripJsonFence(raw))
     } catch {
       return { ok: false, issue: 'không phải JSON hợp lệ' }
     }

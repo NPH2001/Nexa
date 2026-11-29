@@ -5,6 +5,7 @@ import type { View } from '../App.js'
 import { UiIcon } from './UiIcon.js'
 import { NexaMark } from './NexaMark.js'
 import { SHORTCUT_HINTS } from '../shortcuts-ui.js'
+import { mcpBadgeText } from './mcp-badge-ui.js'
 
 /** Để phím tắt Ctrl+K (App) đặt con trỏ vào ô tìm kiếm. */
 export const SIDEBAR_SEARCH_ID = 'sidebar-search'
@@ -199,6 +200,8 @@ export function Sidebar(props: {
               </p>
             )}
           </>
+        ) : props.conversations.length === 0 ? (
+          <p className="muted small conversation-list-empty">Chưa có hội thoại nào.</p>
         ) : (
           props.conversations.map((conversation) => (
             <div
@@ -274,17 +277,20 @@ export function Sidebar(props: {
 
 function McpBadge(props: { status: McpStatusEvent | null }): React.JSX.Element {
   const state = props.status?.state ?? 'stopped'
-  const label: Record<string, string> = {
-    ready: `Jira/Confluence sẵn sàng (${String(props.status?.toolCount ?? 0)} công cụ)`,
-    starting: 'Đang kết nối Jira/Confluence…',
-    error: 'Không kết nối được Jira/Confluence',
-    stopped: 'Chưa cấu hình Jira/Confluence',
-  }
+  const text = mcpBadgeText(props.status)
+  const errorCode = props.status?.errorCode
   return (
-    <div className={`mcp-badge mcp-${state}`} title={props.status?.errorCode ?? ''}>
+    <div
+      className={`mcp-badge mcp-${state}`}
+      role="status"
+      aria-label={text.full}
+      title={errorCode === undefined ? text.full : `${text.full} (${errorCode})`}
+    >
       <UiIcon name="book" size={21} />
       <span className="dot" />
-      {label[state]}
+      <span className="mcp-badge-text" aria-hidden="true">
+        {text.short}
+      </span>
     </div>
   )
 }

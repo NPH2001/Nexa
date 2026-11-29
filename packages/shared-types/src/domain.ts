@@ -899,6 +899,11 @@ export interface ChatGptRateLimitWindow {
  */
 export interface ChatGptAccountStatus {
   readonly appServerAvailable: boolean
+  /**
+   * Codex trên máy chạy được nhưng là phiên bản Nexa chưa kiểm (ADR 0014) — để màn hình nói đúng
+   * lý do thay vì "chưa cài". `null` khi không phải trường hợp đó.
+   */
+  readonly unsupportedCodexVersion: string | null
   readonly authenticated: boolean
   readonly email: string | null
   readonly planType: string | null
@@ -1123,3 +1128,83 @@ export interface M365Status {
   readonly account?: M365Account
   readonly errorCode?: ErrorCode
 }
+
+// ── Công việc tự động lúc mở app (openspec `add-startup-tasks`) ──────────────
+
+export const STARTUP_TASK_NAME_MAX = 60
+export const STARTUP_TASK_INSTRUCTIONS_MAX = 2_000
+export const STARTUP_TASK_FEEDS_MAX = 10
+export const STARTUP_TASKS_PER_PROFILE_MAX = 5
+export const STARTUP_TASK_FEED_URL_MAX = 2_048
+
+export interface StartupTask {
+  readonly id: string
+  readonly profileId: string
+  readonly name: string
+  /** Hướng dẫn tóm tắt của người dùng; bổ sung sau prompt gốc, không thay nó. */
+  readonly instructions: string
+  /** URL feed RSS/Atom đã chuẩn hoá, HTTPS. */
+  readonly feedUrls: readonly string[]
+  readonly enabled: boolean
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+/** `partial` = có feed lỗi nhưng còn feed dùng được; `failed` = mọi feed đều lỗi. */
+export type StartupTaskRunStatus = 'ok' | 'partial' | 'failed'
+
+/** `skipped` = không có bài nào nên không gọi model. */
+export type StartupTaskSummaryStatus = 'ok' | 'unavailable' | 'skipped'
+
+export type StartupFeedErrorCode =
+  'blocked_url' | 'timeout' | 'http_error' | 'too_large' | 'invalid_feed' | 'network'
+
+export interface StartupTaskEntry {
+  readonly title: string
+  readonly link: string
+  /** Hostname của bài, để người đọc biết nguồn mà không phải mở link. */
+  readonly source: string
+  readonly publishedAt: string
+}
+
+export interface StartupFeedError {
+  /** Chỉ hostname — URL đầy đủ có thể mang token trong query. */
+  readonly host: string
+  readonly code: StartupFeedErrorCode
+  readonly httpStatus: number | null
+}
+
+export interface StartupTaskRun {
+  readonly taskId: string
+  readonly status: StartupTaskRunStatus
+  /** Ngày địa phương của DỮ LIỆU (hôm qua so với lúc chạy), `YYYY-MM-DD`. */
+  readonly dataDate: string
+  readonly finishedAt: string
+  readonly summary: string | null
+  readonly summaryStatus: StartupTaskSummaryStatus
+  /** Danh sách bài do CODE chọn — không phải danh sách model trả về. */
+  readonly entries: readonly StartupTaskEntry[]
+  readonly truncatedCount: number
+  readonly feedErrors: readonly StartupFeedError[]
+}
+
+export interface StartupTaskView {
+  readonly task: StartupTask
+  /** Kết quả mới nhất; `null` khi chưa chạy lần nào. */
+  readonly run: StartupTaskRun | null
+  readonly running: boolean
+}
+
+/**
+ * Lưu công việc trả kết quả thay vì ném khi URL feed sai, để form chỉ đúng ô nào sai — chi tiết
+ * của `NexaError` không đi tới renderer.
+ */
+export type StartupTaskSaveResult =
+  | { readonly ok: true; readonly task: StartupTask }
+  | {
+      readonly ok: false
+      readonly invalidFeeds: readonly {
+        readonly index: number
+        readonly reason: 'invalid_url' | 'domain_not_allowed'
+      }[]
+    }

@@ -1,5 +1,4 @@
-import { BrowserWindow, nativeTheme, session, shell } from 'electron'
-import { matchesAllowlist } from '@nexa/security'
+import { BrowserWindow, nativeTheme, session } from 'electron'
 import type { ThemePreference } from '@nexa/shared-types'
 import type { Logger } from '@nexa/observability'
 
@@ -37,7 +36,6 @@ export interface WindowOptions {
   readonly preloadPath: string
   readonly rendererUrl: string
   readonly logger: Logger
-  readonly allowedDomains: readonly string[]
   readonly isDevelopment: boolean
   readonly theme: ThemePreference
 }
@@ -110,22 +108,12 @@ export function createMainWindow(opts: WindowOptions): BrowserWindow {
     }
   })
 
-  // Link ngoài mở bằng trình duyệt hệ thống, và chỉ khi thuộc allowlist (§11.2).
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (isExternalUrlAllowed(url, opts.allowedDomains)) {
-      void shell.openExternal(url)
-    } else {
-      opts.logger.warn('external-open-blocked', { scheme: safeScheme(url) })
-    }
-    return { action: 'deny' }
-  })
-
   void window.loadURL(opts.rendererUrl)
 
   return window
 }
 
-function applySessionHardening(opts: WindowOptions): void {
+export function applySessionHardening(opts: Pick<WindowOptions, 'logger' | 'isDevelopment'>): void {
   const defaultSession = session.defaultSession
 
   defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -149,14 +137,7 @@ function applySessionHardening(opts: WindowOptions): void {
   // CSP có thể bị vô hiệu bởi một lỗi cấu hình, còn cái này thì không.
   defaultSession.webRequest.onBeforeRequest((details, callback) => {
     const url = details.url
-    const isLocal =
-      url.startsWith('file://') ||
-      url.startsWith(`${LOCAL_RENDERER_ORIGIN}/`) ||
-      url.startsWith('devtools://') ||
-      url.startsWith('blob:') ||
-      url.startsWith('data:') ||
-      (opts.isDevelopment && url.startsWith('http://localhost'))
-
+    const isLocal = isLocalRendererRequest(url, opts.isDevelopment)
     if (!isLocal) {
       opts.logger.warn('renderer-network-request-blocked', { scheme: safeScheme(url) })
     }
@@ -164,17 +145,30 @@ function applySessionHardening(opts: WindowOptions): void {
   })
 }
 
-export function isExternalUrlAllowed(url: string, allowedDomains: readonly string[]): boolean {
-  let parsed: URL
+/**
+ * Request nào của renderer được đi (lớp chặn mạng thứ hai, phản biện trục 5 T2). Ở chế độ dev chỉ
+ * nhận đúng host `localhost` — so tiền tố chuỗi từng cho `http://localhost.evil.example` lọt.
+ */
+export function isLocalRendererRequest(url: string, isDevelopment: boolean): boolean {
+  if (
+    url.startsWith('file://') ||
+    url.startsWith(`${LOCAL_RENDERER_ORIGIN}/`) ||
+    url.startsWith('devtools://') ||
+    url.startsWith('blob:') ||
+    url.startsWith('data:')
+  ) {
+    return true
+  }
+  return isDevelopment && isDevServerUrl(url)
+}
+
+function isDevServerUrl(url: string): boolean {
   try {
-    parsed = new URL(url)
+    const parsed = new URL(url)
+    return parsed.protocol === 'http:' && parsed.hostname === 'localhost' && parsed.username === ''
   } catch {
     return false
   }
-  if (parsed.protocol !== 'https:') return false
-  if (parsed.username !== '' || parsed.password !== '') return false
-  if (allowedDomains.length === 0) return true
-  return matchesAllowlist(parsed.hostname, allowedDomains)
 }
 
 /** Chỉ lấy scheme để log — URL đầy đủ có thể chứa token trong query. */

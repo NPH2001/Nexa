@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, net, safeStorage, shell, type BrowserWindow } from 'electron'
+import { app, safeStorage, shell, type BrowserWindow } from 'electron'
 import type { AppSettings, McpStatusEvent, OrgPolicy } from '@nexa/shared-types'
 import { ERROR_CODES, type ErrorCode } from '@nexa/shared-types'
 import {
@@ -23,6 +23,8 @@ import {
   AuditRepository,
   BaDocumentRepository,
   BaKnowledgeRepository,
+  BaLandscapeRepository,
+  StartupTaskRepository,
   BaReviewRepository,
   BankChecklistRepository,
   CheckInRepository,
@@ -83,6 +85,8 @@ import { FileBroker } from './file-broker.js'
 import { FileWriter } from './file-writer.js'
 import { ProactiveCheckInService } from './proactive-check-in-service.js'
 import { DailyBriefingService } from './briefing-service.js'
+import { StartupTaskService } from './startup-task-service.js'
+import { mainProcessFetch } from './main-fetch.js'
 import { ChatGptAccountService } from './chatgpt-account-service.js'
 
 /**
@@ -115,12 +119,14 @@ export interface NexaServices {
   readonly activity: ActivityRepository
   readonly checkIns: ProactiveCheckInService
   readonly briefing: DailyBriefingService
+  readonly startupTasks: StartupTaskService
   readonly memory: MemoryRepository
   readonly agents: AgentRepository
   readonly baKnowledge: BaKnowledgeRepository
   readonly baDocuments: BaDocumentRepository
   readonly baExtraction: BaExtractionJob
   readonly baReviews: BaReviewRepository
+  readonly baLandscapes: BaLandscapeRepository
   readonly baReview: BaReviewService
   /** Mẫu tài liệu và rulebook validate do IT phân phối — chỉ đọc, nạp một lần lúc khởi động. */
   readonly baStandards: BaStandards
@@ -160,6 +166,7 @@ export interface NexaServices {
 export interface BootstrapOptions {
   readonly onMcpStatus: (event: McpStatusEvent) => void
   readonly onCheckInsChanged?: (changedAt: string) => void
+  readonly onStartupTasksChanged?: () => void
   readonly isDevelopment: boolean
 }
 
@@ -229,6 +236,7 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
   const baKnowledge = new BaKnowledgeRepository(store)
   const baDocuments = new BaDocumentRepository(store)
   const baReviews = new BaReviewRepository(store)
+  const baLandscapes = new BaLandscapeRepository(store)
   const bankChecklists = new BankChecklistRepository(store)
   const search = new ConversationSearch(store, conversations)
   const retention = new RetentionService(store, audit)
@@ -278,11 +286,15 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
   const tracker = new OperationTracker(logger)
   const codexChatDir = join(userData, 'codex-chat-workspace')
   mkdirSync(codexChatDir, { recursive: true, mode: 0o700 })
+  const codexHome = join(userData, 'codex-home')
+  mkdirSync(codexHome, { recursive: true, mode: 0o700 })
   const chatgpt = new ChatGptAccountService({
     logger,
     appVersion: app.getVersion(),
     openExternal: (url) => shell.openExternal(url),
     chatCwd: codexChatDir,
+    codexHome,
+    policy,
   })
 
   const services: NexaServices = {
@@ -394,6 +406,7 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
     baKnowledge,
     baDocuments,
     baReviews,
+    baLandscapes,
     /**
      * Job trích xuất nhận model và LLM client qua closure vì cả hai chỉ tồn tại sau khi
      * `services` được dựng xong — cùng cách `connections.testAtlassian` đọc `services.mcp`.
@@ -444,6 +457,26 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
         timeoutMs: () => settings.get().llmTimeoutMs,
       },
       logger,
+    }),
+    startupTasks: new StartupTaskService({
+      profileId: profile.id,
+      repository: new StartupTaskRepository(store),
+      conversations,
+      enabled: () => settings.get().features.startupTasks,
+      urlPolicy: () => ({
+        allowedDomains: policy.allowedDomains,
+        allowInsecureLoopback: opts.isDevelopment,
+      }),
+      fetch: mainProcessFetch,
+      summary: {
+        resolveModel: () => models.resolveForConversation(null, null),
+        buildLlmClient: (provider, timeoutMs) =>
+          services.connections.buildLlmClient(provider, timeoutMs),
+        timeoutMs: () => settings.get().llmTimeoutMs,
+        logger,
+      },
+      logger,
+      onChanged: opts.onStartupTasksChanged,
     }),
     baStandards,
     bankChecklists,
@@ -540,11 +573,8 @@ assertDisjointToolNames({
   m365: buildGraphTools(),
 })
 
-/**
- * `net.fetch` của Electron đi qua stack mạng Chromium, nên dùng kho chứng chỉ của Windows — nơi CA
- * nội bộ đã được cài cho máy chủ on-prem (D7). `fetch` của Node không đọc kho đó.
- */
-const electronFetch: FetchLike = (url, init) => net.fetch(url, init)
+/** Client SDP/Graph nhận fetch qua kiểu hẹp `FetchLike`; bản thật là `mainProcessFetch`. */
+const electronFetch: FetchLike = (url, init) => mainProcessFetch(url, init)
 
 const M365_HOSTS = ['https://graph.microsoft.com', 'https://login.microsoftonline.com'] as const
 
@@ -567,7 +597,8 @@ export async function initM365(
       return false
     }
   })
-  if (!hostsAllowed) services.logger.warn('m365-hosts-not-allowed', { hostCount: M365_HOSTS.length })
+  if (!hostsAllowed)
+    services.logger.warn('m365-hosts-not-allowed', { hostCount: M365_HOSTS.length })
   const setup = await createMsalSetup({
     platform: process.platform,
     clientId: hostsAllowed ? app365?.clientId : undefined,

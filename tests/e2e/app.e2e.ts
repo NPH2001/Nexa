@@ -3,6 +3,7 @@ import {
   expect,
   _electron as electron,
   type ElectronApplication,
+  type Locator,
   type Page,
 } from '@playwright/test'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
@@ -62,6 +63,39 @@ function startMockLiteLlm(
   })
 }
 
+/**
+ * Mở form tạo mới trên các màn "danh sách trước" (openspec list-first-editors). Danh sách trống thì
+ * form đã mở sẵn và không có nút; có mục rồi thì phải bấm nút ở đầu trang. Chờ cho tới khi biết
+ * trạng thái nào trước khi quyết định, để không đua với lần tải danh sách.
+ */
+async function openCreateForm(page: Page, toggleName: string, field: Locator): Promise<void> {
+  const toggle = page.getByRole('button', { name: toggleName, exact: true })
+  await expect(field.or(toggle).first()).toBeVisible()
+  if (await field.isVisible()) return
+  await toggle.click()
+  await expect(field).toBeVisible()
+}
+
+/**
+ * Môi trường cho MỌI lần mở Electron trong file này, kể cả lần mở lại sau restart. Lần mở lại mà
+ * thiếu PATH tới mock Codex sẽ gọi `codex` thật của máy chạy test và đọc phiên ChatGPT thật.
+ */
+function harnessEnvironment(
+  opts: { mcpScenario?: string; codexScenario?: string } = {},
+): Record<string, string> {
+  return electronEnvironment({
+    // MCP thật chưa được chốt (A4); E2E dùng mock server nói đúng JSON-RPC.
+    NEXA_MCP_COMMAND: process.execPath,
+    NEXA_MCP_ARGS: join(ROOT, 'tests/fixtures/mock-mcp-server.mjs'),
+    MOCK_SCENARIO: opts.mcpScenario ?? 'ok',
+    // Không dùng phiên Codex thật của máy chạy test. Mock CLI vẫn đi qua đúng stdio JSON-RPC.
+    PATH: `${join(ROOT, 'tests/fixtures/mock-codex-bin')}${delimiter}${process.env['PATH'] ?? ''}`,
+    NEXA_E2E_NODE: process.execPath,
+    NEXA_E2E_CODEX_FIXTURE: join(ROOT, 'tests/fixtures/mock-codex-app-server.mjs'),
+    MOCK_CODEX_SCENARIO: opts.codexScenario ?? 'unauthenticated',
+  })
+}
+
 async function launch(
   opts: { litellmScenario?: string; mcpScenario?: string; codexScenario?: string } = {},
 ): Promise<Harness> {
@@ -70,17 +104,7 @@ async function launch(
 
   const app = await electron.launch({
     args: [DESKTOP, `--user-data-dir=${userDataDir}`, '--no-sandbox'],
-    env: electronEnvironment({
-      // MCP thật chưa được chốt (A4); E2E dùng mock server nói đúng JSON-RPC.
-      NEXA_MCP_COMMAND: process.execPath,
-      NEXA_MCP_ARGS: join(ROOT, 'tests/fixtures/mock-mcp-server.mjs'),
-      MOCK_SCENARIO: opts.mcpScenario ?? 'ok',
-      // Không dùng phiên Codex thật của máy chạy test. Mock CLI vẫn đi qua đúng stdio JSON-RPC.
-      PATH: `${join(ROOT, 'tests/fixtures/mock-codex-bin')}${delimiter}${process.env['PATH'] ?? ''}`,
-      NEXA_E2E_NODE: process.execPath,
-      NEXA_E2E_CODEX_FIXTURE: join(ROOT, 'tests/fixtures/mock-codex-app-server.mjs'),
-      MOCK_CODEX_SCENARIO: opts.codexScenario ?? 'unauthenticated',
-    }),
+    env: harnessEnvironment(opts),
   })
 
   const page = await app.firstWindow()
@@ -140,7 +164,7 @@ async function configureLiteLlm(h: Harness, apiKey = 'sk-e2e-0123456789abcdef'):
 async function connectJira(h: Harness): Promise<void> {
   // `connection:save` từ chối (OPERATION_ALREADY_RUNNING) nếu MCP tự khởi động lúc mở app còn
   // đang chạy. Máy chậm thì test bấm Lưu trúng khoảng đó, nên phải chờ nó xong trước.
-  await expect(h.page.getByText('Đang kết nối Jira/Confluence…')).toHaveCount(0, {
+  await expect(h.page.getByLabel('Đang kết nối Jira/Confluence…')).toHaveCount(0, {
     timeout: 25_000,
   })
   // Toast "Đã lưu cấu hình kết nối." của lần lưu LiteLLM có thể còn trên màn hình; để nguyên thì
@@ -155,7 +179,7 @@ async function connectJira(h: Harness): Promise<void> {
   await h.page.locator('input[type="password"]').fill('PAT-e2e-0123456789')
   await h.page.getByRole('button', { name: 'Lưu', exact: true }).click()
   await expect(h.page.getByText('Đã lưu cấu hình kết nối.')).toBeVisible({ timeout: 10_000 })
-  await expect(h.page.getByText(/Jira\/Confluence sẵn sàng/)).toBeVisible({ timeout: 25_000 })
+  await expect(h.page.getByLabel(/Jira\/Confluence sẵn sàng/)).toBeVisible({ timeout: 25_000 })
 }
 
 /** Khớp các hằng trong tests/fixtures/mock-mcp-gateway-server.mjs. */
@@ -478,6 +502,7 @@ test.describe('E2E — cấu hình và chat', () => {
       await configureLiteLlm(h)
 
       await h.page.getByRole('tab', { name: 'Nexa nhớ' }).click()
+      await openCreateForm(h.page, 'Thêm ghi nhớ', h.page.getByLabel(/Nội dung nhớ/))
       await h.page.getByLabel(/Nội dung nhớ/).fill('Ưu tiên câu trả lời ngắn và có checklist.')
       await h.page.getByLabel('Loại ghi nhớ').selectOption('preference')
       await h.page.getByRole('button', { name: 'Lưu ghi nhớ' }).click()
@@ -546,11 +571,13 @@ test.describe('E2E — cấu hình và chat', () => {
       await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
 
       await expect(h.page.getByRole('heading', { name: 'Mục tiêu & cam kết' })).toBeVisible()
+      // Chưa có cam kết nào ⇒ form mở sẵn, không có nút "Tạo cam kết mới".
+      await expect(h.page.getByRole('button', { name: 'Tạo cam kết mới' })).toHaveCount(0)
       await h.page
         .getByLabel(/Kết quả muốn đạt/)
         .fill('Hoàn tất kế hoạch pilot Nexa cho phòng Vận hành')
       await h.page.getByLabel(/Bước tiếp theo/).fill('Chốt danh sách năm người dùng thử nghiệm')
-      await h.page.getByRole('button', { name: 'Tạo cam kết' }).click()
+      await h.page.getByRole('button', { name: 'Tạo cam kết', exact: true }).click()
 
       await expect(h.page.getByText('Đã tạo cam kết.')).toBeVisible()
       const activeList = h.page.getByRole('list', { name: 'Đang theo dõi' })
@@ -558,6 +585,29 @@ test.describe('E2E — cấu hình và chat', () => {
         activeList.getByText('Hoàn tất kế hoạch pilot Nexa cho phòng Vận hành'),
       ).toBeVisible()
       await expect(activeList.getByText(/Chốt danh sách năm người dùng/)).toBeVisible()
+
+      // Có cam kết rồi ⇒ form đóng, thẻ vừa tạo giữ focus, dòng thông tin không lặp "Không đặt".
+      const createToggle = h.page.getByRole('button', { name: 'Tạo cam kết mới' })
+      await expect(createToggle).toHaveAttribute('aria-expanded', 'false')
+      await expect(h.page.getByLabel(/Kết quả muốn đạt/)).toHaveCount(0)
+      const createdCard = activeList
+        .locator('li')
+        .filter({ hasText: 'Hoàn tất kế hoạch pilot Nexa cho phòng Vận hành' })
+      await expect(createdCard).toBeFocused()
+      await expect(createdCard).not.toContainText('Không đặt')
+      await expect(createdCard).not.toContainText('Không gắn hội thoại')
+
+      // Đóng form không làm mất bản nháp.
+      await createToggle.click()
+      await expect(createToggle).toHaveAttribute('aria-expanded', 'true')
+      await expect(h.page.getByLabel(/Kết quả muốn đạt/)).toBeFocused()
+      await h.page.getByLabel(/Kết quả muốn đạt/).fill('Bản nháp còn giữ')
+      await createToggle.click()
+      await expect(h.page.getByLabel(/Kết quả muốn đạt/)).toHaveCount(0)
+      await createToggle.click()
+      await expect(h.page.getByLabel(/Kết quả muốn đạt/)).toHaveValue('Bản nháp còn giữ')
+      await h.page.getByLabel(/Kết quả muốn đạt/).fill('')
+      await createToggle.click()
 
       const captureDir = process.env['NEXA_CAPTURE_VISUALS']
       if (captureDir !== undefined && captureDir !== '') {
@@ -596,6 +646,10 @@ test.describe('E2E — cấu hình và chat', () => {
         .getByRole('button', { name: 'Hoàn thành' })
         .click()
       await expect(h.page.getByText('Đã hoàn thành cam kết.')).toBeVisible()
+      // "Đã hoàn thành" thu gọn mặc định, có số lượng.
+      const completedToggle = h.page.getByRole('button', { name: 'Đã hoàn thành (1)' })
+      await expect(completedToggle).toHaveAttribute('aria-expanded', 'false')
+      await completedToggle.click()
       const completedList = h.page.getByRole('list', { name: 'Đã hoàn thành' })
       await expect(
         completedList.getByText('Hoàn tất kế hoạch pilot Nexa cho phòng Vận hành'),
@@ -638,17 +692,21 @@ test.describe('E2E — cấu hình và chat', () => {
         act: 'Check-in E2E — thực hiện',
       } as const
       for (const title of Object.values(titles)) {
+        await openCreateForm(h.page, 'Tạo cam kết mới', h.page.getByLabel(/Kết quả muốn đạt/))
         await h.page.getByLabel(/Kết quả muốn đạt/).fill(title)
         await h.page.getByLabel(/Bước tiếp theo/).fill('Mở cam kết và tự quyết định bước tiếp theo')
         await h.page.getByLabel('Hạn hoàn thành').fill('2020-01-01T09:00')
-        await h.page.getByRole('button', { name: 'Tạo cam kết' }).click()
+        await h.page.getByRole('button', { name: 'Tạo cam kết', exact: true }).click()
         await expect(
           h.page.getByRole('list', { name: 'Đang theo dõi' }).getByText(title),
         ).toBeVisible()
       }
 
       await h.page.getByRole('button', { name: 'Hôm nay' }).click()
-      await expect(h.page.getByRole('heading', { name: 'Cần check-in' })).toBeVisible()
+      // Đang tắt ⇒ chỉ một dòng "Nhắc việc" thu gọn ở cuối, không có thẻ "Cần check-in" phía trên.
+      await expect(h.page.getByRole('heading', { name: 'Nhắc việc', exact: true })).toBeVisible()
+      await expect(h.page.getByRole('heading', { name: 'Cần check-in' })).toHaveCount(0)
+      await expect(h.page.getByText(/Đóng Nexa là dừng hẳn/)).toBeVisible()
       await expect(h.page.getByRole('button', { name: 'Bật nhắc việc' })).toBeVisible()
       await expect(h.page.getByRole('list', { name: 'Check-in cần chú ý' })).toHaveCount(0)
 
@@ -675,11 +733,36 @@ test.describe('E2E — cấu hình và chat', () => {
         await h.page.setViewportSize({ width: 1280, height: 860 })
       }
 
+      // Có check-in chờ ⇒ khối check-in đứng trước bản tin.
+      const checkInsTop = await h.page
+        .getByRole('heading', { name: 'Cần check-in' })
+        .evaluate((el) => el.getBoundingClientRect().top)
+      const briefingTop = await h.page
+        .getByRole('heading', { name: 'Việc cần làm' })
+        .evaluate((el) => el.getBoundingClientRect().top)
+      expect(checkInsTop).toBeLessThan(briefingTop)
+
       const itemFor = (title: string) => checkIns.locator('li').filter({ hasText: title })
+      // Mặc định mỗi thẻ chỉ có ba nút; Bỏ qua và Không nhắc nữa nằm trong "Tuỳ chọn khác".
+      await expect(itemFor(titles.dismiss).getByRole('button', { name: 'Bỏ qua' })).toHaveCount(0)
+
+      // Escape đóng phần mở rộng và trả focus về đúng nút đã mở nó.
+      const more = itemFor(titles.act).getByRole('button', { name: 'Tuỳ chọn khác' })
+      await more.focus()
+      await h.page.keyboard.press('Enter')
+      await expect(more).toHaveAttribute('aria-expanded', 'true')
+      await h.page.keyboard.press('Escape')
+      await expect(more).toHaveAttribute('aria-expanded', 'false')
+      await expect(more).toBeFocused()
+
+      // Hẹn lại: hai lần bấm, chọn thẳng thời lượng.
       await itemFor(titles.snooze).getByRole('button', { name: 'Nhắc lại sau' }).click()
+      await itemFor(titles.snooze).getByRole('button', { name: '1 ngày' }).click()
       await expect(itemFor(titles.snooze)).toHaveCount(0)
+      await itemFor(titles.dismiss).getByRole('button', { name: 'Tuỳ chọn khác' }).click()
       await itemFor(titles.dismiss).getByRole('button', { name: 'Bỏ qua' }).click()
       await expect(itemFor(titles.dismiss)).toHaveCount(0)
+      await itemFor(titles.mute).getByRole('button', { name: 'Tuỳ chọn khác' }).click()
       await itemFor(titles.mute).getByRole('button', { name: 'Không nhắc việc này nữa' }).click()
       await expect(itemFor(titles.mute)).toHaveCount(0)
       await itemFor(titles.act).getByRole('button', { name: 'Thực hiện' }).click()
@@ -790,10 +873,11 @@ test.describe('E2E — cấu hình và chat', () => {
       // ── Một cam kết đã quá hạn ─────────────────────────────────────────
       await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
       const title = 'Thông báo E2E — cam kết quá hạn'
+      await openCreateForm(h.page, 'Tạo cam kết mới', h.page.getByLabel(/Kết quả muốn đạt/))
       await h.page.getByLabel(/Kết quả muốn đạt/).fill(title)
       await h.page.getByLabel(/Bước tiếp theo/).fill('Mở cam kết và tự quyết định bước tiếp theo')
       await h.page.getByLabel('Hạn hoàn thành').fill('2020-01-01T09:00')
-      await h.page.getByRole('button', { name: 'Tạo cam kết' }).click()
+      await h.page.getByRole('button', { name: 'Tạo cam kết', exact: true }).click()
       await expect(
         h.page.getByRole('list', { name: 'Đang theo dõi' }).getByText(title),
       ).toBeVisible()
@@ -1073,11 +1157,12 @@ test.describe('E2E — bản tin công việc cá nhân (openspec add-daily-brie
 
       // Một cam kết quá hạn: đủ để bản tin có việc mà không cần Redmine.
       await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
+      await openCreateForm(h.page, 'Tạo cam kết mới', h.page.getByLabel(/Kết quả muốn đạt/))
       await h.page.getByLabel(/Kết quả muốn đạt/).fill('Gửi báo cáo vận hành tháng 8')
       await h.page.getByLabel(/Bước tiếp theo/).fill('Xin số liệu từ phòng Kế toán')
       const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 16)
       await h.page.getByLabel('Hạn hoàn thành').fill(yesterday)
-      await h.page.getByRole('button', { name: 'Tạo cam kết' }).click()
+      await h.page.getByRole('button', { name: 'Tạo cam kết', exact: true }).click()
       await expect(h.page.getByText('Đã tạo cam kết.')).toBeVisible()
 
       await h.page.getByRole('button', { name: 'Hôm nay' }).click()
@@ -1089,7 +1174,12 @@ test.describe('E2E — bản tin công việc cá nhân (openspec add-daily-brie
       await expect(overdue.getByText('Quá hạn 1 ngày')).toBeVisible()
 
       // Nguồn thiếu phải NÓI RA, không được im lặng thành "không có việc nào".
-      await expect(briefing.getByText(/Chưa kết nối Redmine/)).toBeVisible()
+      // Nguồn chưa kết nối gom thành MỘT dòng ở cuối bản tin, vẫn nêu tên từng nguồn.
+      const setup = briefing.getByText(/^Chưa kết nối .* nên bản tin chưa có việc từ/)
+      await expect(setup).toHaveCount(1)
+      await expect(setup).toContainText('Redmine')
+      await expect(setup).toContainText('ServiceDesk Plus')
+      await expect(briefing.getByRole('button', { name: 'Thiết lập kết nối' })).toBeVisible()
       await expect(briefing.getByText(/Chưa gồm lịch họp/)).toBeVisible()
 
       const captureDir = process.env['NEXA_CAPTURE_VISUALS']
@@ -1106,7 +1196,7 @@ test.describe('E2E — bản tin công việc cá nhân (openspec add-daily-brie
       // Kết nối Redmine rồi mở lại Hôm nay ⇒ việc được giao xuất hiện, chia đúng nhóm. KHÔNG bấm
       // "Làm mới": lưu kết nối phải tự dọn cache bản tin, nếu không dòng "chưa kết nối" ở trên
       // còn nằm lại tới hết ngày.
-      await h.page.getByRole('button', { name: 'Cài đặt' }).click()
+      await h.page.getByRole('button', { name: 'Cài đặt', exact: true }).click()
       await connectRedmine(h, gateway.port)
 
       await h.page.getByRole('button', { name: 'Quay lại hội thoại' }).click()
@@ -1270,10 +1360,11 @@ test.describe('E2E — agent tuỳ biến (openspec add-custom-agents)', () => {
 
       // Tạo agent qua đúng màn hình người dùng thấy.
       await h.page.getByRole('button', { name: 'Agent', exact: true }).click()
+      await openCreateForm(h.page, 'Tạo agent mới', h.page.getByLabel(/^Tên/))
       await h.page.getByLabel(/^Tên/).fill('Trợ lý chỉ đọc')
       await h.page.getByLabel(/^Hướng dẫn/).fill('Luôn trả lời bằng đúng một câu ngắn.')
       await h.page.getByLabel('Phạm vi công cụ tối đa').selectOption('jira-read')
-      await h.page.getByRole('button', { name: 'Tạo agent' }).click()
+      await h.page.getByRole('button', { name: 'Tạo agent', exact: true }).click()
       await expect(h.page.getByText('Đã tạo agent.')).toBeVisible({ timeout: 10_000 })
       await expect(h.page.getByRole('heading', { name: /Trợ lý chỉ đọc/ })).toBeVisible()
 
@@ -1288,7 +1379,7 @@ test.describe('E2E — agent tuỳ biến (openspec add-custom-agents)', () => {
 
       // Chọn agent trong hội thoại mới rồi hỏi một câu đòi GHI.
       await h.page.getByRole('button', { name: 'Hội thoại mới', exact: true }).first().click()
-      await h.page.getByLabel('Chọn agent').selectOption({ label: '🤖 Trợ lý chỉ đọc' })
+      await h.page.getByLabel('Chọn agent').selectOption({ label: 'Trợ lý chỉ đọc' })
       await h.page.getByPlaceholder(/Nhập câu hỏi/).fill('Tạo giúp tôi một issue Jira mới')
       await h.page.getByRole('button', { name: 'Gửi' }).click()
       await expect(h.page.getByText('Xin chào, đây là câu trả lời từ mock LiteLLM.')).toBeVisible({
@@ -1347,7 +1438,7 @@ test.describe('E2E — lịch sử tồn tại qua các lần khởi động', (
     // Mở lại với cùng thư mục dữ liệu.
     const second = await electron.launch({
       args: [DESKTOP, `--user-data-dir=${userDataDir}`, '--no-sandbox'],
-      env: electronEnvironment(),
+      env: harnessEnvironment(),
     })
     try {
       const page = await second.firstWindow()
@@ -1435,7 +1526,7 @@ test.describe('E2E — tải file sinh ra trong câu trả lời (openspec add-g
     // Lần mở thứ hai không có LiteLLM: thẻ file phải dựng lại từ `message.content` đã lưu.
     const second = await electron.launch({
       args: [DESKTOP, `--user-data-dir=${userDataDir}`, '--no-sandbox'],
-      env: electronEnvironment(),
+      env: harnessEnvironment(),
     })
     try {
       const page = await second.firstWindow()
@@ -1647,6 +1738,8 @@ test.describe('E2E — bàn phím và màu giao diện (openspec add-ui-ux-refre
     const first = await launch()
     let userDataDir: string
     try {
+      // Profile mới ⇒ sidebar nói rõ chưa có hội thoại thay vì để trống.
+      await expect(first.page.getByText('Chưa có hội thoại nào.')).toBeVisible()
       // Chưa có kết nối nào ⇒ app mở thẳng Cài đặt ở mục LiteLLM.
       const tab = (name: string) => first.page.getByRole('tab', { name, exact: true })
       await expect(tab('LiteLLM')).toHaveAttribute('aria-selected', 'true')
@@ -1684,7 +1777,7 @@ test.describe('E2E — bàn phím và màu giao diện (openspec add-ui-ux-refre
 
     const second = await electron.launch({
       args: [DESKTOP, `--user-data-dir=${userDataDir}`, '--no-sandbox'],
-      env: electronEnvironment(),
+      env: harnessEnvironment(),
     })
     try {
       const page = await second.firstWindow()
@@ -1891,6 +1984,123 @@ test.describe('E2E — không gian Nghiệp vụ (BA)', () => {
       await h.close()
     }
   })
+
+  test('sơ đồ kiến trúc: khai hệ thống, nối, kéo, phát lại luồng và giữ vị trí qua lần mở lại', async () => {
+    const h = await launch()
+    let userDataDir: string
+    let coreTransform: string | null
+    try {
+      await enableBaWorkbench(h)
+      await h.page.getByRole('button', { name: 'Nghiệp vụ' }).click()
+      await h.page.getByRole('tab', { name: 'Kiến trúc' }).click()
+      await expect(h.page.getByText('Chưa có hệ thống nào')).toBeVisible()
+
+      for (const [name, group] of [
+        ['Mobile Banking', 'channel'],
+        ['API Gateway', 'integration'],
+        ['Core T24', 'core'],
+      ] as const) {
+        await h.page.getByRole('button', { name: 'Thêm hệ thống' }).first().click()
+        await h.page.getByLabel('Tên', { exact: true }).fill(name)
+        await h.page.getByLabel('Nhóm', { exact: true }).selectOption(group)
+        await h.page.getByRole('button', { name: 'Thêm', exact: true }).click()
+        await expect(h.page.getByRole('button', { name: new RegExp(`^${name},`) })).toBeVisible()
+      }
+
+      for (const [from, to, protocol] of [
+        ['Mobile Banking', 'API Gateway', 'REST'],
+        ['API Gateway', 'Core T24', 'SOAP'],
+      ] as const) {
+        await h.page.getByRole('button', { name: 'Thêm kết nối' }).click()
+        await h.page.getByLabel('Từ hệ thống').selectOption({ label: from })
+        await h.page.getByLabel('Tới hệ thống').selectOption({ label: to })
+        await h.page.getByLabel('Giao thức').fill(protocol)
+        await h.page.getByRole('button', { name: 'Thêm', exact: true }).click()
+        await expect(
+          h.page.getByRole('button', { name: `Kết nối ${from} → ${to} · ${protocol}` }),
+        ).toBeVisible()
+      }
+
+      // Kéo node Core T24 xuống dưới; vị trí được lưu khi thả.
+      const core = h.page.getByRole('button', { name: 'Core T24, Core' })
+      const before = await core.getAttribute('transform')
+      const box = await core.boundingBox()
+      if (box === null) throw new Error('node Core T24 không có kích thước')
+      await h.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      await h.page.mouse.down()
+      await h.page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 + 160, {
+        steps: 8,
+      })
+      await h.page.mouse.up()
+      await expect(core).not.toHaveAttribute('transform', before ?? '')
+      coreTransform = await core.getAttribute('transform')
+
+      // Luồng hai bước: bước 2 tự gợi ý kết nối đi tiếp từ API Gateway.
+      await h.page.getByRole('button', { name: 'Đóng' }).click()
+      await h.page.getByRole('button', { name: 'Tạo luồng' }).click()
+      await h.page.getByLabel('Tên luồng').fill('Chuyển tiền')
+      await h.page.getByRole('button', { name: 'Thêm bước' }).click()
+      await h.page.getByLabel('Message của bước 1').fill('POST /transfers')
+      await h.page.getByRole('button', { name: 'Thêm bước' }).click()
+      await expect(h.page.getByLabel('Kết nối của bước 2')).toHaveValue(/.+/)
+      await h.page.getByLabel('Message của bước 2').fill('debitAccount')
+      await h.page.getByRole('button', { name: 'Tạo luồng' }).click()
+
+      await h.page.getByRole('button', { name: 'Phát lại Chuyển tiền' }).click()
+      const current = h.page.locator('.landscape-playback-current')
+      await expect(current).toContainText('Bước 1 / 2')
+      await expect(current).toContainText('Mobile Banking → API Gateway')
+      await expect(h.page.locator('.landscape-node.is-dim')).toHaveCount(0)
+      await h.page.keyboard.press('ArrowRight')
+      await expect(current).toContainText('Bước 2 / 2')
+      await expect(current).toContainText('debitAccount')
+      // Tự chạy từ bước 1: sang bước cuối rồi tự dừng.
+      await h.page.keyboard.press('ArrowLeft')
+      await expect(current).toContainText('Bước 1 / 2')
+      await h.page.getByRole('button', { name: 'Chạy', exact: true }).click()
+      await expect(h.page.getByRole('button', { name: 'Tạm dừng' })).toBeVisible()
+      await expect(current).toContainText('Bước 2 / 2', { timeout: 5_000 })
+      await expect(h.page.getByRole('button', { name: 'Chạy', exact: true })).toBeVisible()
+      await h.page.keyboard.press('Escape')
+      await expect(h.page.getByRole('heading', { name: 'Luồng giao dịch' })).toBeVisible()
+
+      // Kết nối đang được luồng dùng thì không xoá được.
+      await h.page
+        .getByRole('button', { name: 'Kết nối Mobile Banking → API Gateway · REST' })
+        .click()
+      await h.page.getByRole('button', { name: 'Xoá kết nối' }).click()
+      await expect(h.page.getByText('Không xoá được kết nối.')).toBeVisible()
+      await expect(
+        h.page.getByRole('button', { name: 'Kết nối Mobile Banking → API Gateway · REST' }),
+      ).toBeVisible()
+
+      userDataDir = h.userDataDir
+      await h.app.close()
+      h.litellm.kill('SIGTERM')
+    } catch (error) {
+      await h.close()
+      throw error
+    }
+
+    const second = await electron.launch({
+      args: [DESKTOP, `--user-data-dir=${userDataDir}`, '--no-sandbox'],
+      env: harnessEnvironment(),
+    })
+    try {
+      const page = await second.firstWindow()
+      await page.waitForLoadState('domcontentloaded')
+      await page.getByRole('button', { name: 'Nghiệp vụ' }).click()
+      await page.getByRole('tab', { name: 'Kiến trúc' }).click()
+      await expect(page.getByRole('button', { name: 'Core T24, Core' })).toHaveAttribute(
+        'transform',
+        coreTransform ?? '',
+      )
+      await expect(page.getByRole('button', { name: 'Phát lại Chuyển tiền' })).toBeVisible()
+    } finally {
+      await second.close()
+      rmSync(userDataDir, { recursive: true, force: true })
+    }
+  })
 })
 
 test.describe('E2E — nối Hôm nay, cam kết và hồ sơ (openspec connect-today-commitments-and-cases)', () => {
@@ -1971,7 +2181,7 @@ test.describe('E2E — nối Hôm nay, cam kết và hồ sơ (openspec connect-
 
     const second = await electron.launch({
       args: [DESKTOP, `--user-data-dir=${userDataDir}`, '--no-sandbox'],
-      env: electronEnvironment(),
+      env: harnessEnvironment(),
     })
     try {
       const page = await second.firstWindow()
@@ -2006,8 +2216,9 @@ test.describe('E2E — nối Hôm nay, cam kết và hồ sơ (openspec connect-
 
       // Cam kết thường, tạo ở Mục tiêu.
       await h.page.getByRole('button', { name: 'Mục tiêu' }).click()
+      await openCreateForm(h.page, 'Tạo cam kết mới', h.page.getByLabel(/Kết quả muốn đạt/))
       await h.page.getByLabel(/Kết quả muốn đạt/).fill('Gọi lại khách hàng')
-      await h.page.getByRole('button', { name: 'Tạo cam kết' }).click()
+      await h.page.getByRole('button', { name: 'Tạo cam kết', exact: true }).click()
       await expect(h.page.getByText('Đã tạo cam kết.')).toBeVisible()
       await expect(h.page.getByText('Bản nháp bị huỷ')).toHaveCount(0)
 
@@ -2090,6 +2301,108 @@ test.describe('E2E — nối Hôm nay, cam kết và hồ sơ (openspec connect-
       await expect(h.page.locator('.goal-card')).toHaveCount(1)
     } finally {
       await h.close()
+    }
+  })
+})
+
+/** Khởi chạy mock feed RSS và đọc cổng nó tự chọn. */
+function startMockFeed(): Promise<{ proc: ChildProcessWithoutNullStreams; port: number }> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, [join(ROOT, 'tests/fixtures/mock-feed-server.mjs')], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    const timer = setTimeout(() => reject(new Error('mock feed không khởi động')), 10_000)
+    proc.stdout.setEncoding('utf8')
+    proc.stdout.on('data', (chunk: string) => {
+      const match = /LISTENING (\d+)/.exec(chunk)
+      if (match?.[1] !== undefined) {
+        clearTimeout(timer)
+        resolve({ proc, port: Number(match[1]) })
+      }
+    })
+    proc.on('error', reject)
+  })
+}
+
+async function feedCounts(port: number): Promise<Record<string, number>> {
+  const response = await fetch(`http://127.0.0.1:${String(port)}/counts`)
+  return (await response.json()) as Record<string, number>
+}
+
+test.describe('E2E — công việc tự động (openspec add-startup-tasks)', () => {
+  test('chạy ở lần mở app đầu trong ngày, mở lại thì dùng kết quả đã lưu, Hỏi tiếp mở hội thoại', async () => {
+    const feed = await startMockFeed()
+    const first = await launch()
+    const relaunch = () =>
+      electron.launch({
+        args: [DESKTOP, `--user-data-dir=${first.userDataDir}`, '--no-sandbox'],
+        env: harnessEnvironment(),
+      })
+    try {
+      await configureLiteLlm(first)
+
+      // Bật tính năng và tạo công việc. Lần mở app này cờ còn tắt, nên chưa có gì chạy.
+      await first.page.getByRole('tab', { name: 'Công việc tự động' }).click()
+      const toggle = first.page.getByLabel('Bật công việc tự động')
+      await toggle.click()
+      await expect(toggle).toBeChecked()
+      await first.page.getByPlaceholder('Ví dụ: Tin AI nổi bật hôm qua').fill('Tin AI hôm qua')
+      await first.page
+        .getByPlaceholder(/example\.com\/feed/)
+        .fill(
+          `http://127.0.0.1:${String(feed.port)}/ai.xml\nhttp://127.0.0.1:${String(feed.port)}/broken`,
+        )
+      await first.page.getByRole('button', { name: 'Tạo công việc' }).click()
+      await expect(first.page.getByText('Đã tạo công việc.')).toBeVisible()
+      expect(await feedCounts(feed.port)).toEqual({})
+      await first.app.close()
+
+      // Mở lại: công việc chạy sau khi cửa sổ hiện, thẻ Hôm nay có kết quả do code chọn.
+      const second = await relaunch()
+      try {
+        const page = await second.firstWindow()
+        const card = page.getByRole('region', { name: 'Tin AI hôm qua' })
+        await expect(card.getByRole('heading', { name: 'Tin nổi bật' })).toBeVisible({
+          timeout: 30_000,
+        })
+        await expect(card.getByText('Tóm tắt tin AI từ mock (news.example)')).toBeVisible()
+        await expect(
+          card.getByText(/Không tải được 127\.0\.0\.1: máy chủ trả lỗi \(503\)/),
+        ).toBeVisible()
+        await card.getByText('1 bài đã tổng hợp').click()
+        await expect(card.getByRole('link', { name: 'Bài AI hôm qua' })).toBeVisible()
+        await expect(card.getByText('Bài AI hôm nay')).toHaveCount(0)
+        expect(await feedCounts(feed.port)).toEqual({ '/ai.xml': 1, '/broken': 1 })
+
+        // Hỏi tiếp: hội thoại mới có sẵn tóm tắt và danh sách bài.
+        await card.getByRole('button', { name: 'Hỏi tiếp' }).click()
+        await expect(
+          page.locator('.message-assistant').getByText(/Tóm tắt tin AI từ mock/),
+        ).toBeVisible({
+          timeout: 15_000,
+        })
+        await expect(
+          page.locator('.message-assistant').getByRole('link', { name: 'Bài AI hôm qua' }),
+        ).toBeVisible()
+      } finally {
+        await second.close()
+      }
+
+      // Mở lần ba cùng ngày: không tải feed lại, thẻ vẫn hiện kết quả đã lưu.
+      const third = await relaunch()
+      try {
+        const page = await third.firstWindow()
+        const card = page.getByRole('region', { name: 'Tin AI hôm qua' })
+        await expect(card.getByText('Tóm tắt tin AI từ mock (news.example)')).toBeVisible({
+          timeout: 20_000,
+        })
+        expect(await feedCounts(feed.port)).toEqual({ '/ai.xml': 1, '/broken': 1 })
+      } finally {
+        await third.close()
+      }
+    } finally {
+      await first.close()
+      feed.proc.kill('SIGTERM')
     }
   })
 })

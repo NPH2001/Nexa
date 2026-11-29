@@ -75,3 +75,9 @@ describe('policy Microsoft 365 (openspec connect-microsoft-365-and-sdp)', () => 
     ).toBe(false)
   })
 })
+
+describe('cờ công việc tự động', () => {
+  it('mặc định tắt', () => {
+    expect(DEFAULT_APP_SETTINGS.features.startupTasks).toBe(false)
+  })
+})

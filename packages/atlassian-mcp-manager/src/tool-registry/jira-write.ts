@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ERROR_CODES, NexaError } from '@nexa/shared-types'
 import type {
   LookupContext,
   PreviewContext,
@@ -10,6 +11,8 @@ import {
   asRecord,
   escapeJql,
   formatJqlDate,
+  parseJsonish,
+  pickPath,
   summarizeGeneric,
   toJsonSchema,
   truncateField,
@@ -86,7 +89,7 @@ export function buildJiraWriteTools(jiraBaseUrl: string): ToolDefinition[] {
       riskLevel: 'WRITE_LOW',
       description: 'Tạo nhiều Jira issue trong một lần gọi.',
       inputSchema: z.object({
-        issues: z.string().min(1).max(32_000),
+        issues: jsonObjectArrayText,
         validate_only: z.boolean().default(false),
       }),
       jsonSchema: toJsonSchema(
@@ -185,7 +188,7 @@ export function buildJiraWriteTools(jiraBaseUrl: string): ToolDefinition[] {
       description: 'Tạo nhiều fix version trong một project cùng lúc.',
       inputSchema: z.object({
         project_key: z.string().min(1).max(32).regex(PROJECT_KEY_PATTERN),
-        versions: z.string().min(1).max(32_000),
+        versions: jsonObjectArrayText,
       }),
       jsonSchema: toJsonSchema(
         {
@@ -821,19 +824,7 @@ export function buildJiraWriteTools(jiraBaseUrl: string): ToolDefinition[] {
       }),
       jsonSchema: toJsonSchema({ issue_key: { type: 'string' } }, ['issue_key']),
       requiredFeature: 'jiraWorkflow',
-      buildPreview: (input, ctx) =>
-        previewSimpleAction({
-          toolName: 'jira_delete_issue',
-          ctx,
-          action: `Xoá vĩnh viễn ${(input as { issue_key: string }).issue_key}`,
-          fields: recordFields(input),
-          changeLabel: (input as { issue_key: string }).issue_key,
-          after: 'đã xoá vĩnh viễn',
-          impactWarning:
-            'Không thể hoàn tác. Toàn bộ comment, worklog, attachment của issue cũng mất theo.',
-          reversible: false,
-          riskLevel: 'DESTRUCTIVE',
-        }),
+      buildPreview: (input, ctx) => previewDeleteIssue(input as { issue_key: string }, ctx),
       summarizeResult: (raw) => summarizeGeneric(raw),
     },
   ]
@@ -845,6 +836,8 @@ interface CustomerRequestInput {
   service_desk_id: string
   request_type_id: string
   request_field_values: string
+  raise_on_behalf_of?: string
+  request_participants?: string
 }
 interface EditCommentInput {
   issue_key: string
@@ -1258,6 +1251,47 @@ function previewSimpleAction(opts: {
   })
 }
 
+/**
+ * Xoá vĩnh viễn phải hiện TÊN của issue, không chỉ key (phản biện trục 2, A1). Không đọc được
+ * issue thì từ chối dựng preview: người dùng không xác nhận được thứ chỉ hiện bằng một mã.
+ */
+async function previewDeleteIssue(
+  input: { issue_key: string },
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
+  let issue: Record<string, unknown> | null = null
+  try {
+    issue = parseJsonish(await ctx.readTool('jira_get_issue', { issue_key: input.issue_key }))
+  } catch {
+    issue = null
+  }
+  const summary = issue === null ? '' : pickPath(issue, ['summary'], ['fields', 'summary'])
+  if (issue === null || summary === '') {
+    throw new NexaError(ERROR_CODES.TOOL_TARGET_UNVERIFIED, {
+      safeDetail: 'jira_delete_issue: could not read the issue summary',
+    })
+  }
+  const status = pickPath(issue, ['status'], ['status', 'name'], ['fields', 'status', 'name'])
+
+  return {
+    toolName: 'jira_delete_issue',
+    targetSystem: 'jira',
+    targetSystemUrl: ctx.targetSystemUrl,
+    action: `Xoá vĩnh viễn ${input.issue_key} — "${summary}"`,
+    actingAccount: ctx.actingAccount,
+    payloadFields: [
+      { label: 'Issue', value: input.issue_key },
+      { label: 'Tiêu đề', value: summary },
+      ...(status === '' ? [] : [{ label: 'Trạng thái', value: status }]),
+    ],
+    changes: [{ field: input.issue_key, before: summary, after: 'đã xoá vĩnh viễn' }],
+    impactWarning:
+      'Không thể hoàn tác. Toàn bộ comment, worklog, attachment của issue cũng mất theo.',
+    reversible: false,
+    riskLevel: 'DESTRUCTIVE',
+  }
+}
+
 function previewBatchCreateIssues(
   input: { issues: string; validate_only: boolean },
   ctx: PreviewContext,
@@ -1278,36 +1312,10 @@ function previewBatchCreateFromJsonArray(opts: {
   action: string
   nameField: string
 }): Promise<ToolPreview> {
-  const items = tryParseJsonArray(opts.jsonText)
+  // Schema đã đòi mảng object (`jsonObjectArrayText`), nên ở đây luôn đọc được.
+  const items = JSON.parse(opts.jsonText) as Record<string, unknown>[]
 
-  if (items === null) {
-    return Promise.resolve({
-      toolName: opts.toolName,
-      targetSystem: 'jira',
-      targetSystemUrl: opts.ctx.targetSystemUrl,
-      action: opts.action,
-      actingAccount: opts.ctx.actingAccount,
-      payloadFields: [truncateField('Dữ liệu (JSON thô)', opts.jsonText)],
-      changes: [
-        {
-          field: 'Bản ghi mới',
-          before: null,
-          after: 'không đọc được cấu trúc JSON — xem dữ liệu thô',
-        },
-      ],
-      impactWarning:
-        'Không parse được nội dung JSON để hiện chi tiết từng bản ghi. Kiểm tra kỹ trước khi xác nhận.',
-      reversible: false,
-      riskLevel: 'WRITE_LOW',
-    })
-  }
-
-  const names = items.map((item) => {
-    const record = asRecord(item)
-    return record === null
-      ? '(không đọc được)'
-      : (stringifyMaybe(record[opts.nameField]) ?? '(không có tên)')
-  })
+  const names = items.map((item) => stringifyMaybe(item[opts.nameField]) ?? '(không có tên)')
 
   return Promise.resolve({
     toolName: opts.toolName,
@@ -1342,6 +1350,12 @@ function previewCreateCustomerRequest(
       ...(fields === null
         ? [truncateField('Nội dung (JSON thô)', input.request_field_values)]
         : Object.entries(fields).map(([k, v]) => truncateField(k, stringifyMaybe(v) ?? ''))),
+      ...(input.raise_on_behalf_of === undefined || input.raise_on_behalf_of === ''
+        ? []
+        : [{ label: 'Tạo nhân danh người khác', value: input.raise_on_behalf_of }]),
+      ...(input.request_participants === undefined || input.request_participants === ''
+        ? []
+        : [{ label: 'Người tham gia (xem được request)', value: input.request_participants }]),
     ],
     changes: [
       {
@@ -1350,7 +1364,10 @@ function previewCreateCustomerRequest(
         after: summary ?? '(không có summary)',
       },
     ],
-    impactWarning: 'Request có thể gửi thông báo cho khách hàng và agent liên quan.',
+    impactWarning:
+      input.raise_on_behalf_of === undefined || input.raise_on_behalf_of === ''
+        ? 'Request có thể gửi thông báo cho khách hàng và agent liên quan.'
+        : `Request được tạo NHÂN DANH ${input.raise_on_behalf_of}, không phải ${ctx.actingAccount}. Request có thể gửi thông báo cho khách hàng và agent liên quan.`,
     reversible: false,
     riskLevel: 'WRITE_LOW',
   })
@@ -1416,12 +1433,23 @@ function stringifyMaybe(value: unknown): string | null {
   return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
-function tryParseJsonArray(text: string): unknown[] | null {
+/**
+ * Danh sách tạo hàng loạt: chuỗi JSON của một mảng object, khác rỗng. Không đọc được thì bị từ chối
+ * ngay ở validate — Nexa không cho duyệt một payload mà chính nó không hiểu, vì MCP server có thể
+ * hiểu khác (phản biện trục 2, A5).
+ */
+const jsonObjectArrayText = z
+  .string()
+  .min(1)
+  .max(32_000)
+  .refine(isJsonObjectArray, { message: 'Phải là chuỗi JSON của một mảng object, không rỗng' })
+
+function isJsonObjectArray(text: string): boolean {
   try {
-    const parsed = JSON.parse(text)
-    return Array.isArray(parsed) ? parsed : null
+    const parsed: unknown = JSON.parse(text)
+    return Array.isArray(parsed) && parsed.length > 0 && parsed.every((x) => asRecord(x) !== null)
   } catch {
-    return null
+    return false
   }
 }
 

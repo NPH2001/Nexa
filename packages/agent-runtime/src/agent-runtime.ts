@@ -35,6 +35,7 @@ import type {
 import type { ProcessedDocument } from '@nexa/document-processor'
 import {
   buildContext,
+  fenceToolData,
   toolResultMessage,
   type BaKnowledgeContextItem,
   type CommitmentContextItem,
@@ -45,6 +46,7 @@ import { ConfirmationGuard, type ApprovalDecision } from './confirmation-guard.j
 import { OperationTracker, isUncertainOutcome } from './operation-tracker.js'
 import { assertModelMayReceiveDocuments, assertModelSupportsImages } from './document-policy.js'
 import { clampPreset, selectPresetForHistory } from './tool-preset-selector.js'
+import { withUnshownFields } from './preview-completeness.js'
 
 /**
  * Tool đã phân giải, nhìn từ đường thực thi.
@@ -57,6 +59,8 @@ import { clampPreset, selectPresetForHistory } from './tool-preset-selector.js'
 interface CallableTarget {
   readonly name: string
   readonly riskLevel: RiskLevel
+  /** Chỉ tool MCP/REST có; tool cục bộ thì không. */
+  readonly targetSystem?: McpTargetSystem
   /** Payload ĐÃ validate — cũng chính là thứ được băm vào `payload_hash`. */
   readonly payload: Record<string, unknown>
   buildPreview(): Promise<ToolPreview>
@@ -86,6 +90,8 @@ export interface ToolCallSink {
   begin(info: {
     toolName: string
     riskLevel: RiskLevel
+    /** Host dùng để gắn nhãn phạm vi dữ liệu cho hội thoại (`INTERNAL_ONLY_TARGET_SYSTEMS`). */
+    targetSystem?: McpTargetSystem
     approvalStatus: ApprovalStatus
     operationStatus: OperationStatus
     preview?: ToolPreview
@@ -661,6 +667,7 @@ export class AgentRuntime {
     return {
       name: definition.name,
       riskLevel: definition.riskLevel,
+      targetSystem: definition.targetSystem,
       payload,
       buildPreview: () => this.buildPreview(definition, payload),
       execute: async () => (await mcp.callTool(definition.name, payload)).summary,
@@ -713,6 +720,7 @@ export class AgentRuntime {
     const recordId = input.toolCalls.begin({
       toolName: definition.name,
       riskLevel: definition.riskLevel,
+      ...(definition.targetSystem !== undefined ? { targetSystem: definition.targetSystem } : {}),
       approvalStatus: 'not_required',
       operationStatus: 'running',
     })
@@ -800,10 +808,11 @@ export class AgentRuntime {
     const definition = target
     const payload = target.payload
 
-    // Bước 2: dựng bản xem trước.
+    // Bước 2: dựng bản xem trước. Lưới `withUnshownFields` bảo đảm mọi trường sắp gửi đều hiện,
+    // kể cả khi preview viết tay của tool bỏ sót (phản biện trục 5, T1).
     let preview: ToolPreview
     try {
-      preview = await target.buildPreview()
+      preview = withUnshownFields(await target.buildPreview(), payload)
     } catch (error) {
       const nexa = NexaError.wrap(error)
       return {
@@ -823,6 +832,7 @@ export class AgentRuntime {
     const recordId = input.toolCalls.begin({
       toolName: definition.name,
       riskLevel: definition.riskLevel,
+      ...(definition.targetSystem !== undefined ? { targetSystem: definition.targetSystem } : {}),
       approvalStatus: 'pending',
       operationStatus: 'pending',
       preview,
@@ -1150,14 +1160,15 @@ export function selectMemoryForProvider(
 }
 
 function formatToolResultForModel(summary: ToolResultSummary): string {
-  if (summary.incomplete !== true) return summary.forModel
+  const data = fenceToolData(summary.forModel)
+  if (summary.incomplete !== true) return data
 
   return [
     '[KẾT QUẢ CÔNG CỤ CHƯA ĐẦY ĐỦ]',
     summary.completenessNote ?? 'Một phần kết quả chưa được đưa vào ngữ cảnh.',
     'Không được trình bày dữ liệu bên dưới như kết quả đầy đủ. Nếu câu hỏi cần phần còn thiếu, hãy gọi công cụ với phạm vi hẹp hơn hoặc nói rõ giới hạn với người dùng.',
     '',
-    summary.forModel,
+    data,
   ].join('\n')
 }
 

@@ -28,6 +28,7 @@
 - [x] 3.5 IPC `m365:connect`, `m365:disconnect`, `m365:status` (không trả token); test IPC validate input và không lộ token
 - [x] 3.6 Settings → Kết nối: mục Microsoft 365 (trạng thái, tài khoản, Kết nối/Ngắt kết nối, ghi chú "không đăng xuất Windows/Office") và mục ServiceDesk Plus (URL, tên tài khoản, PAT, Kiểm tra kết nối); đủ trạng thái loading/lỗi/disabled
 - [ ] 3.7 E2E `windows-secure-storage`: nạp được broker plugin trên Windows
+      - 2026-11-29: đã thêm test `nạp được broker plugin WAM cho Microsoft 365` (poll `m365:status` tới `not_configured`; nạp hỏng sẽ ra `unsupported_platform`). Bỏ qua trên Linux; **chờ lần chạy đầu trên job CI `verify-windows`** rồi mới đánh dấu xong.
 
 ## 4. Package `@nexa/microsoft-graph`: đọc
 
@@ -55,4 +56,6 @@
 - [x] 7.1 ADR mới: nguồn tool REST trực tiếp (`DirectToolSource`) và SSO qua WAM
 - [x] 7.2 `docs/OPEN-QUESTIONS.md`: đóng K1, thêm Q1–Q4; `docs/security/threat-model.md`: Graph token, PAT SDP, prompt injection từ mail/chat
 - [x] 7.3 `DESIGN.md` (khối lịch họp, mục Kết nối mới) và `docs/RUNBOOK.md` (cấu hình policy, allowedDomains, lỗi AADSTS thường gặp)
+- [x] 7.5 Request SDP/Graph đi qua session riêng (`main-fetch.ts`) thay vì `net.fetch` của `defaultSession` — trước đó mọi request bị bộ lọc renderer huỷ (`ERR_BLOCKED_BY_CLIENT`); có unit test, E2E 42/42
 - [ ] 7.4 `pnpm verify` sạch; chạy thử trên Windows thật với tài khoản tổ chức và máy chủ SDP thật
+      - 2026-11-29: `pnpm verify` sạch (116 file / 1666 test). Còn phần chạy thử trên Windows thật — cần tài khoản tổ chức, app registration (Q4) và SDP thật.

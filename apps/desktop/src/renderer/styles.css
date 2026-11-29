@@ -474,8 +474,8 @@ code {
   background: var(--bg-input);
   padding: var(--space-4);
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.9fr);
-  gap: var(--space-4);
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-3) var(--space-4);
 }
 .today-checkin-copy {
   min-width: 0;
@@ -495,23 +495,46 @@ code {
   background: var(--surface-subtle);
 }
 .today-checkin-actions {
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-}
-.today-snooze-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-  align-items: end;
-}
-.today-snooze-row .field {
-  margin-bottom: 0;
-}
-.today-inline-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: start;
+  align-content: start;
   gap: var(--space-2);
+}
+/* Hàng mở rộng của "Nhắc lại sau" / "Tuỳ chọn khác": trải hết chiều ngang thẻ, ngay dưới nội dung. */
+.today-checkin-panel {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-soft);
+}
+/* Nhắc việc khi đang tắt hoặc không có gì chờ: một dòng gọn ở cuối Hôm nay, không phải một thẻ. */
+.today-checkin-compact {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-1) 0;
+  border-top: 1px solid var(--border-soft);
+}
+.today-checkin-compact h2 {
+  margin: 0;
+  font-size: var(--text-base);
+}
+.today-checkin-compact p {
+  margin: 0;
+}
+/* Nguồn chưa kết nối gom thành một dòng ở cuối bản tin; nguồn lỗi vẫn dùng .today-briefing-notice. */
+.today-briefing-setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-soft);
 }
 .today-row {
   width: 100%;
@@ -856,6 +879,13 @@ textarea::placeholder {
 .goals-header p {
   margin: 0;
 }
+/* Thống kê + nút mở form tạo mới ở đầu các màn "danh sách trước". */
+.goals-header-side {
+  display: grid;
+  justify-items: end;
+  gap: var(--space-3);
+  flex: none;
+}
 .goal-stats,
 .goal-tags {
   display: flex;
@@ -889,6 +919,34 @@ textarea::placeholder {
   display: grid;
   gap: var(--space-3);
 }
+/* Thẻ vừa lưu nhận focus bằng code (tabIndex=-1): viền focus xác nhận đó là bản ghi nào. */
+.goal-card:focus,
+.memory-card:focus {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
+/* Tiêu đề mục thu gọn được ("Đã hoàn thành (n)"): nút trông như tiêu đề, mũi tên chỉ trạng thái. */
+.section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.section-toggle .ui-icon {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.section-toggle[aria-expanded='false'] .ui-icon {
+  transform: rotate(-90deg);
+}
+.section-toggle:focus-visible {
+  outline: 2px solid var(--accent-hover);
+  outline-offset: 2px;
+}
 .goal-card {
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -920,22 +978,17 @@ textarea::placeholder {
   background: var(--bg-input);
   overflow-wrap: anywhere;
 }
-.goal-meta {
+/* Dòng thông tin của thẻ cam kết: chỉ trường đã đặt, ngăn bằng " · " (list-first-editors D5). */
+.goal-meta-line {
   margin: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-2) var(--space-4);
-}
-.goal-meta > div {
-  min-width: 0;
-}
-.goal-meta dt {
-  color: var(--text-muted);
-  font-size: var(--text-xs);
-}
-.goal-meta dd {
-  margin: 2px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
   overflow-wrap: anywhere;
+}
+.goal-meta-item + .goal-meta-item::before {
+  content: '·';
+  margin-right: var(--space-2);
 }
 .commitment-attention {
   display: inline-flex;
@@ -1068,6 +1121,12 @@ textarea::placeholder {
   padding: 0 var(--space-3);
   font-size: var(--text-xs);
   color: var(--text-muted);
+}
+.mcp-badge-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .mcp-badge .dot {
   width: 8px;
@@ -1716,6 +1775,7 @@ textarea::placeholder {
   gap: var(--space-4);
   padding: var(--space-5) var(--space-3);
   border-right: 1px solid var(--border-soft);
+  overflow-x: hidden;
   overflow-y: auto;
 }
 .settings-nav-group {
@@ -1731,6 +1791,8 @@ textarea::placeholder {
   text-transform: uppercase;
 }
 .settings-nav .tab {
+  /* Nhãn dài xuống dòng trong cột 220px thay vì sinh thanh cuộn ngang (dưới 760px thì ngược lại). */
+  white-space: normal;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1752,6 +1814,20 @@ textarea::placeholder {
 .settings-nav .tab:focus-visible {
   outline: 2px solid var(--accent-hover);
   outline-offset: -2px;
+}
+
+.agent-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.agent-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.conversation-list-empty {
+  margin: 0 var(--space-2);
 }
 
 /* Chấm trạng thái kết nối; nghĩa nằm ở `title` và CONNECTION_STATUS_LABELS, màu chỉ để quét. */
@@ -2113,6 +2189,238 @@ textarea::placeholder {
 .tag-warning {
   border-color: var(--warning);
   color: var(--warning);
+}
+
+/* ── Sơ đồ kiến trúc (openspec add-system-landscape-simulator) ───────────── */
+.landscape {
+  display: grid;
+  gap: var(--space-3);
+}
+.landscape-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+.landscape-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+.landscape-canvas {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+  overflow: auto;
+  max-height: 640px;
+}
+.landscape-svg {
+  display: block;
+  /* Co vừa khung, nhưng không nhỏ tới mức chữ không đọc được: hẹp hơn thì cuộn ngang. */
+  min-width: 640px;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  touch-action: none;
+  user-select: none;
+}
+.landscape-node {
+  cursor: grab;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.landscape-node:active {
+  cursor: grabbing;
+}
+.landscape-svg.is-playing .landscape-node,
+.landscape-svg.is-playing .landscape-edge {
+  cursor: default;
+}
+.landscape-node-box {
+  fill: var(--bg-elevated);
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+.landscape-node-stripe {
+  fill: var(--text-muted);
+}
+.landscape-node[data-group='channel'] .landscape-node-stripe,
+.landscape-node[data-group='payment'] .landscape-node-stripe {
+  fill: var(--accent);
+}
+.landscape-node[data-group='core'] .landscape-node-stripe,
+.landscape-node[data-group='card'] .landscape-node-stripe {
+  fill: var(--success);
+}
+.landscape-node[data-group='integration'] .landscape-node-stripe,
+.landscape-node[data-group='data'] .landscape-node-stripe {
+  fill: var(--warning);
+}
+.landscape-node-name {
+  fill: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+}
+.landscape-node-group {
+  fill: var(--text-muted);
+  font-size: 12px;
+}
+.landscape-node:focus-visible {
+  outline: none;
+}
+.landscape-node:focus-visible .landscape-node-box,
+.landscape-node.is-selected .landscape-node-box {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.landscape-node.is-active .landscape-node-box {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+.landscape-edge {
+  cursor: pointer;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.landscape-edge:focus-visible {
+  outline: none;
+}
+.landscape-edge-hit {
+  stroke: transparent;
+  stroke-width: 14;
+}
+.landscape-edge-line {
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+}
+.landscape-edge:focus-visible .landscape-edge-line,
+.landscape-edge.is-selected .landscape-edge-line {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.landscape-edge-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+  paint-order: stroke;
+  stroke: var(--surface-subtle);
+  stroke-width: 4px;
+}
+.landscape-arrow {
+  fill: var(--text-muted);
+}
+.landscape-arrow-active {
+  fill: var(--accent);
+}
+.landscape-edge-active {
+  stroke: var(--accent);
+  stroke-width: 3.5;
+  pointer-events: none;
+}
+/* Mờ đi nhưng vẫn đọc được: phần ngoài luồng là ngữ cảnh, không phải rác. */
+.landscape-node.is-dim,
+.landscape-edge.is-dim {
+  opacity: 0.3;
+}
+.landscape-side {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.landscape-side h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
+.landscape-form .field {
+  margin-bottom: var(--space-3);
+}
+.landscape-route {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.landscape-steps,
+.landscape-playback-steps {
+  list-style: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.landscape-step {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-subtle);
+}
+.landscape-step-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+.landscape-step-number {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-chip);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.landscape-playback-current {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  margin-bottom: var(--space-3);
+}
+.landscape-playback-current .tag {
+  margin-left: 0;
+  justify-self: start;
+}
+.landscape-message {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.landscape-playback-step {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.landscape-playback-step:hover {
+  background: var(--surface-subtle);
+}
+.landscape-playback-step[aria-current='step'] {
+  border-color: var(--accent);
+  background: var(--surface-subtle);
+}
+.field-error {
+  color: var(--danger);
+  font-size: var(--text-xs);
+}
+.field-warning {
+  color: var(--warning);
+  font-size: var(--text-xs);
+}
+/* Sơ đồ cần bề ngang hơn khung bên: chỉ đặt cạnh nhau khi màn hình thật rộng. */
+@media (min-width: 1500px) {
+  .landscape-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  }
 }
 
 .tag-success {
@@ -2611,11 +2919,14 @@ textarea::placeholder {
     flex-direction: column;
   }
 
+  .goals-header-side {
+    justify-items: start;
+  }
+
   .memory-meta,
   .account-details,
   .memory-form,
   .goal-form,
-  .goal-meta,
   .activity-filters,
   .activity-meta,
   .today-checkin-item,
@@ -2693,8 +3004,9 @@ textarea::placeholder {
     grid-template-columns: 1fr;
   }
 
-  .today-snooze-row {
-    grid-template-columns: 1fr;
+  .today-checkin-actions,
+  .today-checkin-panel {
+    justify-content: flex-start;
   }
 
   .sidebar-bottom {

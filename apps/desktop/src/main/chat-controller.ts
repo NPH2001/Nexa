@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import {
   ERROR_CODES,
+  INTERNAL_ONLY_TARGET_SYSTEMS,
   NEXA_EVENTS,
   NexaError,
   formatNexaErrorMessage,
@@ -12,6 +13,7 @@ import {
   type ChatSendInput,
   type ConfirmationRequest,
   type LlmProvider,
+  type ToolPreview,
   type ToolStatusEvent,
 } from '@nexa/shared-types'
 import { newRequestId, type Logger } from '@nexa/observability'
@@ -38,7 +40,11 @@ interface PendingConfirmation {
   readonly timer: NodeJS.Timeout
   readonly requestId: string
   readonly toolName: string
+  readonly preview: ToolPreview
 }
+
+/** Hỏi lại người dùng bằng thứ renderer không bấm thay được. `true` ⇒ người dùng đồng ý xoá. */
+export type ConfirmDestructive = (preview: ToolPreview) => Promise<boolean>
 
 interface ToolCallActivityMeta {
   readonly toolName: string
@@ -62,6 +68,7 @@ export class ChatController {
   constructor(
     private readonly services: NexaServices,
     private readonly getWindow: () => BrowserWindow | null,
+    private readonly confirmDestructive: ConfirmDestructive,
   ) {
     this.log = services.logger.child({ module: 'chat-controller' })
   }
@@ -100,6 +107,18 @@ export class ChatController {
         selectedProvider === 'chatgpt'
           ? await this.resolveChatGptModel(selectedModelId)
           : this.services.models.resolveForConversation(selectedModelId, selectedProvider)
+      // F2: lịch sử của hội thoại đã chạm Outlook/Teams/SDP không được tới provider ngoài. Chặn
+      // TRƯỚC khi đổi model gán cho hội thoại và trước khi ghi message.
+      if (
+        isExternalProvider(model.provider) &&
+        this.services.conversations.isInternalOnly(conversation.id)
+      ) {
+        this.services.files.releaseAll(input.fileTokens)
+        throw new NexaError(ERROR_CODES.EXTERNAL_MODEL_NOT_ALLOWED_FOR_CONVERSATION, {
+          requestId,
+          safeDetail: 'conversation has read internal-only systems',
+        })
+      }
       if (conversation.modelId !== model.modelId || conversation.modelProvider !== model.provider) {
         this.services.conversations.setModel(conversation.id, {
           modelId: model.modelId,
@@ -246,7 +265,17 @@ export class ChatController {
   }
 
   /** Renderer báo người dùng đã bấm Xác nhận. */
-  approve(operationId: string, payloadHash: string): void {
+  async approve(operationId: string, payloadHash: string): Promise<void> {
+    // A2/A3: với xoá vĩnh viễn, cú bấm ở renderer chưa đủ — main hỏi lại bằng hộp thoại native,
+    // dựng từ preview main đang giữ. Người dùng chọn Huỷ ở đó ⇒ huỷ hẳn, không chờ hết hạn.
+    const awaiting = this.pendingConfirmations.get(operationId)
+    if (
+      awaiting?.preview.riskLevel === 'DESTRUCTIVE' &&
+      !(await this.confirmDestructive(awaiting.preview))
+    ) {
+      this.cancelTool(operationId)
+      return
+    }
     this.services.guard.approve(operationId, payloadHash)
     this.services.audit.record({
       profileId: this.services.profileId,
@@ -312,11 +341,6 @@ export class ChatController {
     readonly modelId: string
     readonly defaultReasoningEffort: string | null
   }> {
-    if (!this.services.policy.allowDirectOpenAi) {
-      throw new NexaError(ERROR_CODES.PROVIDER_DISABLED_BY_POLICY, {
-        safeDetail: 'managed ChatGPT chat is disabled by organisation policy',
-      })
-    }
     if (modelId === null) throw new NexaError(ERROR_CODES.CHATGPT_MODEL_UNAVAILABLE)
     const model = await this.services.chatgpt.resolveModel(modelId)
     return {
@@ -459,6 +483,14 @@ export class ChatController {
 
     const sink: ToolCallSink = {
       begin: (info) => {
+        // Gắn nhãn ngay khi bắt đầu, không đợi kết quả: thà khoá nhầm một hội thoại có lời gọi
+        // thất bại còn hơn để lọt nội dung một lời gọi thành công một phần.
+        if (
+          info.targetSystem !== undefined &&
+          INTERNAL_ONLY_TARGET_SYSTEMS.includes(info.targetSystem)
+        ) {
+          this.services.conversations.markInternalOnly(conversationId)
+        }
         const record = this.services.conversations.recordToolCall({
           messageId: assistantMessageId,
           ...info,
@@ -806,6 +838,7 @@ export class ChatController {
         timer,
         requestId,
         toolName: request.preview.toolName,
+        preview: request.preview,
       })
       this.recordActivity({
         profileId: this.services.profileId,

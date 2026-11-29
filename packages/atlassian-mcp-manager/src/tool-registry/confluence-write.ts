@@ -1,7 +1,15 @@
 import { z } from 'zod'
+import { ERROR_CODES, NexaError } from '@nexa/shared-types'
 import type { PreviewContext, ToolDefinition, ToolPreview } from '@nexa/shared-types'
-import { asRecord, summarizeGeneric, toJsonSchema, truncateField } from './shared.js'
-import { summarizeConfluencePage } from './confluence-shared.js'
+import {
+  asRecord,
+  parseJsonish,
+  pickPath,
+  summarizeGeneric,
+  toJsonSchema,
+  truncateField,
+} from './shared.js'
+import { readConfluencePage, summarizeConfluencePage } from './confluence-shared.js'
 
 /**
  * Mọi tool WRITE Confluence (§10.1/§10.2, §22.3).
@@ -55,6 +63,7 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
           spaceKey: (input as { space_key: string }).space_key,
           title: (input as { title: string }).title,
           content: (input as { content?: string }).content,
+          parentId: (input as { parent_id?: string }).parent_id,
         }),
       summarizeResult: (raw) => summarizeConfluencePage(raw, confluence),
     },
@@ -87,6 +96,7 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
           spaceKey: (input as { space_key: string }).space_key,
           title: (input as { title: string }).title,
           content: `(từ template ${(input as { template_id: string }).template_id})`,
+          parentId: (input as { parent_id?: string }).parent_id,
         }),
       summarizeResult: (raw) => summarizeConfluencePage(raw, confluence),
     },
@@ -121,6 +131,7 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
           spaceKey: (input as { destination_space_key: string }).destination_space_key,
           title: (input as { new_title: string }).new_title,
           content: `(sao chép từ trang ${(input as { source_page_id: string }).source_page_id})`,
+          parentId: (input as { destination_parent_id?: string }).destination_parent_id,
         }),
       summarizeResult: (raw) => summarizeConfluencePage(raw, confluence),
     },
@@ -267,77 +278,41 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
       mcpToolName: 'confluence_upload_attachment',
       targetSystem: 'confluence',
       riskLevel: 'WRITE_LOW',
-      description: 'Upload một file đính kèm vào trang hoặc blog post.',
+      description: 'Upload một file đính kèm (nội dung base64) vào trang hoặc blog post.',
+      /**
+       * Chỉ nhận nội dung, KHÔNG nhận đường dẫn (phản biện trục 5, T1). MCP server chạy cục bộ dưới
+       * tài khoản người dùng (ADR 0004) nên `file_path` của upstream đọc được mọi file trên máy, và
+       * model không có cách chính đáng để biết một đường dẫn: đường dẫn đính kèm không rời main
+       * (T5). Vì cùng lý do, `confluence_upload_attachments` (chỉ nhận đường dẫn) không được đăng ký.
+       */
       inputSchema: z.object({
         content_id: z.string().min(1).max(64),
-        file_path: z.string().max(1_000).optional(),
-        content_base64: z.string().max(20_000_000).optional(),
-        filename: z.string().max(255).optional(),
+        content_base64: z.string().min(1).max(20_000_000),
+        filename: z.string().min(1).max(255),
         comment: z.string().max(2_000).optional(),
         minor_edit: z.boolean().default(false),
       }),
       jsonSchema: toJsonSchema(
         {
           content_id: { type: 'string' },
-          file_path: {
-            type: 'string',
-            description: 'Đường dẫn file trên máy chạy MCP server (tuỳ chọn)',
-          },
-          content_base64: {
-            type: 'string',
-            description: 'Nội dung file mã hoá base64, dùng khi không có file_path (tuỳ chọn)',
-          },
-          filename: { type: 'string', description: 'Tên file — bắt buộc khi dùng content_base64' },
+          content_base64: { type: 'string', description: 'Nội dung file mã hoá base64' },
+          filename: { type: 'string', description: 'Tên file, gồm phần mở rộng' },
           comment: { type: 'string', description: 'Ghi chú cho attachment/phiên bản (tuỳ chọn)' },
           minor_edit: { type: 'boolean', description: 'Không gửi thông báo tới người theo dõi' },
         },
-        ['content_id'],
+        ['content_id', 'content_base64', 'filename'],
       ),
       requiredFeature: 'confluenceWrite',
       buildPreview: (input, ctx) =>
-        previewUploadAttachment({
-          toolName: 'confluence_upload_attachment',
-          ctx,
-          contentId: (input as { content_id: string }).content_id,
-          label:
-            (input as { filename?: string; file_path?: string }).filename ??
-            (input as { filename?: string; file_path?: string }).file_path ??
-            '(không rõ tên file)',
-        }),
-      summarizeResult: (raw) => summarizeGeneric(raw),
-    },
-    {
-      name: 'confluence_upload_attachments',
-      mcpToolName: 'confluence_upload_attachments',
-      targetSystem: 'confluence',
-      riskLevel: 'WRITE_LOW',
-      description: 'Upload nhiều file đính kèm vào một trang trong một lần gọi.',
-      inputSchema: z.object({
-        content_id: z.string().min(1).max(64),
-        file_paths: z.string().min(1).max(4_000),
-        comment: z.string().max(2_000).optional(),
-        minor_edit: z.boolean().default(false),
-      }),
-      jsonSchema: toJsonSchema(
-        {
-          content_id: { type: 'string' },
-          file_paths: {
-            type: 'string',
-            description: 'Danh sách đường dẫn file, phân tách bằng dấu phẩy',
+        previewUploadAttachment(
+          input as {
+            content_id: string
+            content_base64: string
+            filename: string
+            comment?: string
           },
-          comment: { type: 'string', description: 'Ghi chú áp dụng cho mọi file (tuỳ chọn)' },
-          minor_edit: { type: 'boolean', description: 'Không gửi thông báo tới người theo dõi' },
-        },
-        ['content_id', 'file_paths'],
-      ),
-      requiredFeature: 'confluenceWrite',
-      buildPreview: (input, ctx) =>
-        previewUploadAttachment({
-          toolName: 'confluence_upload_attachments',
           ctx,
-          contentId: (input as { content_id: string }).content_id,
-          label: (input as { file_paths: string }).file_paths,
-        }),
+        ),
       summarizeResult: (raw) => summarizeGeneric(raw),
     },
 
@@ -511,18 +486,7 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
       inputSchema: z.object({ page_id: z.string().min(1).max(64) }),
       jsonSchema: toJsonSchema({ page_id: { type: 'string' } }, ['page_id']),
       requiredFeature: 'confluenceWriteHigh',
-      buildPreview: (input, ctx) =>
-        previewSimpleAction({
-          toolName: 'confluence_delete_page',
-          ctx,
-          action: `Xoá vĩnh viễn trang ${(input as { page_id: string }).page_id}`,
-          fields: asRecord(input) ?? {},
-          changeLabel: (input as { page_id: string }).page_id,
-          after: 'đã xoá vĩnh viễn',
-          impactWarning: 'Không thể hoàn tác. Trang con (nếu có) cũng bị ảnh hưởng.',
-          reversible: false,
-          riskLevel: 'DESTRUCTIVE',
-        }),
+      buildPreview: (input, ctx) => previewDeletePage(input as { page_id: string }, ctx),
       summarizeResult: (raw) => summarizeGeneric(raw),
     },
     {
@@ -543,7 +507,9 @@ export function buildConfluenceWriteTools(confluenceBaseUrl: string): ToolDefini
           fields: asRecord(input) ?? {},
           changeLabel: (input as { attachment_id: string }).attachment_id,
           after: 'đã xoá vĩnh viễn',
-          impactWarning: 'Không thể hoàn tác. Mọi phiên bản của attachment này đều bị xoá.',
+          // Chưa có tool đọc attachment theo ID nên chưa hiện được tên file (phản biện trục 2, A1).
+          impactWarning:
+            'Không thể hoàn tác. Mọi phiên bản của attachment này đều bị xoá. Nexa KHÔNG đọc được tên file của ID này — chỉ xác nhận khi bạn chắc ID đúng.',
           reversible: false,
           riskLevel: 'DESTRUCTIVE',
         }),
@@ -558,6 +524,7 @@ interface UpdatePageInput {
   page_id: string
   title: string
   content?: string
+  parent_id?: string
 }
 interface SetRestrictionsInput {
   page_id: string
@@ -567,14 +534,17 @@ interface SetRestrictionsInput {
   edit_groups?: readonly string[]
 }
 
-function previewCreatePage(opts: {
+async function previewCreatePage(opts: {
   toolName: string
   ctx: PreviewContext
   spaceKey: string
   title: string
   content?: string
+  parentId?: string | undefined
 }): Promise<ToolPreview> {
-  return Promise.resolve({
+  const parent =
+    opts.parentId === undefined ? undefined : await describePage(opts.ctx, opts.parentId)
+  return {
     toolName: opts.toolName,
     targetSystem: 'confluence',
     targetSystemUrl: opts.ctx.targetSystemUrl,
@@ -583,34 +553,77 @@ function previewCreatePage(opts: {
     payloadFields: [
       { label: 'Space', value: opts.spaceKey },
       { label: 'Tiêu đề', value: opts.title },
+      { label: 'Nằm dưới trang cha', value: parent ?? '(gốc space)' },
       ...(opts.content === undefined || opts.content === ''
         ? []
         : [truncateField('Nội dung', opts.content)]),
     ],
     changes: [{ field: `Trang mới trong space ${opts.spaceKey}`, before: null, after: opts.title }],
-    impactWarning: 'Trang mới hiển thị ngay cho mọi người có quyền xem space.',
+    impactWarning:
+      parent === undefined
+        ? 'Trang mới hiển thị ngay cho mọi người có quyền xem space.'
+        : 'Trang mới thừa hưởng quyền xem của trang cha — kiểm tra trang cha trước khi xác nhận.',
     reversible: false,
     riskLevel: 'WRITE_LOW',
-  })
+  }
 }
 
-function previewUploadAttachment(opts: {
-  toolName: string
-  ctx: PreviewContext
-  contentId: string
-  label: string
-}): Promise<ToolPreview> {
+/** Ngưỡng cảnh báo: nội dung mới mất từ chừng này phần trăm độ dài trở lên (phản biện trục 2, A4). */
+const SHRINK_WARNING_PERCENT = 50
+
+/**
+ * Phần trăm độ dài bị mất khi ghi đè, hoặc `null` nếu không đáng cảnh báo / không so được. Chỉ là
+ * ước lượng: bản cũ đọc dạng markdown, bản mới theo `content_format` của lời gọi.
+ */
+function contentShrink(before: string | null, after: string | undefined): number | null {
+  if (before === null || after === undefined) return null
+  const percent = Math.round((1 - after.length / before.length) * 100)
+  return percent >= SHRINK_WARNING_PERCENT ? percent : null
+}
+
+/**
+ * Nhãn của một trang để người dùng đối chiếu: tên trang nếu đọc được, không thì chỉ ID kèm lời nói
+ * rõ là không đọc được (phản biện trục 5, T1 bước 3 — cùng nguyên tắc A1).
+ */
+async function describePage(ctx: PreviewContext, pageId: string): Promise<string> {
+  try {
+    const title = readConfluencePage(
+      await ctx.readTool('confluence_get_page', { page_id: pageId }),
+    )?.title
+    if (title !== undefined && title !== '') return `"${title}" (ID ${pageId})`
+  } catch {
+    // rơi xuống nhãn "không đọc được"
+  }
+  return `ID ${pageId} (không đọc được tên trang)`
+}
+
+function previewUploadAttachment(
+  input: { content_id: string; content_base64: string; filename: string; comment?: string },
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
+  const bytes = Buffer.from(input.content_base64, 'base64')
   return Promise.resolve({
-    toolName: opts.toolName,
+    toolName: 'confluence_upload_attachment',
     targetSystem: 'confluence',
-    targetSystemUrl: opts.ctx.targetSystemUrl,
-    action: `Upload "${opts.label}" vào nội dung ${opts.contentId}`,
-    actingAccount: opts.ctx.actingAccount,
+    targetSystemUrl: ctx.targetSystemUrl,
+    action: `Upload "${input.filename}" vào nội dung ${input.content_id}`,
+    actingAccount: ctx.actingAccount,
     payloadFields: [
-      { label: 'Nội dung đích', value: opts.contentId },
-      { label: 'File', value: opts.label },
+      { label: 'Nội dung đích', value: input.content_id },
+      { label: 'Tên file', value: input.filename },
+      { label: 'Kích thước', value: `${String(bytes.byteLength)} byte` },
+      // Không đoán kiểu file: đoạn đầu dạng UTF-8 để người dùng nhận ra văn bản; file nhị phân thì
+      // ra ký tự rác — chính điều đó cũng là tín hiệu. Bản đầy đủ (base64) mở rộng được.
+      {
+        ...truncateField('Đoạn đầu nội dung', bytes.subarray(0, 300).toString('utf8'), 300),
+        truncated: true,
+        fullValue: input.content_base64,
+      },
+      ...(input.comment === undefined ? [] : [{ label: 'Ghi chú', value: input.comment }]),
     ],
-    changes: [{ field: `Attachment trên ${opts.contentId}`, before: null, after: opts.label }],
+    changes: [
+      { field: `Attachment trên ${input.content_id}`, before: null, after: input.filename },
+    ],
     impactWarning:
       'Nếu đã có file cùng tên, một phiên bản mới sẽ được tạo (không mất phiên bản cũ).',
     reversible: false,
@@ -623,18 +636,24 @@ async function previewUpdatePage(
   ctx: PreviewContext,
 ): Promise<ToolPreview> {
   let beforeTitle: string | null = null
+  let beforeBody: string | null = null
   try {
-    const raw = await ctx.readTool('confluence_get_page', {
-      page_id: input.page_id,
-      include_metadata: true,
-      convert_to_markdown: true,
-    })
-    const record = asRecord(raw)
-    beforeTitle =
-      record === null ? null : typeof record['title'] === 'string' ? record['title'] : null
+    const parts = readConfluencePage(
+      await ctx.readTool('confluence_get_page', {
+        page_id: input.page_id,
+        include_metadata: true,
+        convert_to_markdown: true,
+      }),
+    )
+    beforeTitle = parts === null || parts.title === '' ? null : parts.title
+    beforeBody = parts === null || parts.body === '' ? null : parts.body
   } catch {
-    beforeTitle = null
+    // không đọc được: preview nói thẳng ở impactWarning
   }
+  const shrink = contentShrink(beforeBody, input.content)
+
+  const newParent =
+    input.parent_id === undefined ? undefined : await describePage(ctx, input.parent_id)
 
   return {
     toolName: 'confluence_update_page',
@@ -648,23 +667,36 @@ async function previewUpdatePage(
       ...(input.content === undefined || input.content === ''
         ? []
         : [truncateField('Nội dung mới', input.content)]),
+      ...(newParent === undefined ? [] : [{ label: 'Chuyển sang trang cha', value: newParent }]),
     ],
     changes: [
       { field: 'Tiêu đề', before: beforeTitle, after: input.title },
+      ...(newParent === undefined ? [] : [{ field: 'Trang cha', before: null, after: newParent }]),
       ...(input.content === undefined
         ? []
         : [
             {
-              field: 'Nội dung',
-              before: null,
-              after: '(nội dung mới sẽ ghi đè toàn bộ nội dung hiện tại)',
+              field: 'Nội dung (ghi đè toàn bộ)',
+              before: beforeBody === null ? null : `${String(beforeBody.length)} ký tự`,
+              after: `${String(input.content.length)} ký tự`,
             },
           ]),
     ],
-    impactWarning:
+    impactWarning: [
       beforeTitle === null
         ? 'Không đọc được trang hiện tại — không hiển thị được tiêu đề cũ. Kiểm tra kỹ trước khi xác nhận.'
         : 'Nội dung cũ sẽ bị ghi đè. Confluence giữ lịch sử phiên bản nhưng Nexa không tự hoàn tác được.',
+      ...(shrink === null
+        ? []
+        : [
+            `Nội dung mới ngắn hơn khoảng ${String(shrink)}% so với hiện tại — nếu chỉ định sửa một đoạn, phần còn lại của trang sẽ mất.`,
+          ]),
+      ...(newParent === undefined
+        ? []
+        : [
+            'Trang cũng bị chuyển sang cây khác: quyền xem thừa hưởng của trang sẽ đổi theo trang cha mới.',
+          ]),
+    ].join(' '),
     reversible: false,
     riskLevel: 'WRITE_HIGH',
     beforeValuesMayBeStale: true,
@@ -710,6 +742,67 @@ async function previewSetPageRestrictions(
     reversible: true,
     riskLevel: 'WRITE_HIGH',
     beforeValuesMayBeStale: true,
+  }
+}
+
+/** Đọc tối đa ngần này trang con; đủ để nói "ít nhất N", không cần phân trang. */
+const CHILD_PAGE_PROBE_LIMIT = 50
+
+/**
+ * Xoá vĩnh viễn phải hiện TÊN trang, không chỉ ID (phản biện trục 2, A1). Không đọc được tiêu đề
+ * thì từ chối dựng preview. Số trang con là thông tin phụ: không đọc được thì nói thẳng như vậy.
+ */
+async function previewDeletePage(
+  input: { page_id: string },
+  ctx: PreviewContext,
+): Promise<ToolPreview> {
+  let page: Record<string, unknown> | null = null
+  try {
+    page = parseJsonish(await ctx.readTool('confluence_get_page', { page_id: input.page_id }))
+  } catch {
+    page = null
+  }
+  const title =
+    page === null ? '' : pickPath(page, ['title'], ['metadata', 'title'], ['page', 'title'])
+  if (page === null || title === '') {
+    throw new NexaError(ERROR_CODES.TOOL_TARGET_UNVERIFIED, {
+      safeDetail: 'confluence_delete_page: could not read the page title',
+    })
+  }
+  const space = pickPath(page, ['space', 'key'], ['space'], ['metadata', 'space', 'key'])
+  const children = await countChildPages(input.page_id, ctx)
+
+  return {
+    toolName: 'confluence_delete_page',
+    targetSystem: 'confluence',
+    targetSystemUrl: ctx.targetSystemUrl,
+    action: `Xoá vĩnh viễn trang "${title}"`,
+    actingAccount: ctx.actingAccount,
+    payloadFields: [
+      { label: 'Trang', value: `${title} (ID ${input.page_id})` },
+      ...(space === '' ? [] : [{ label: 'Space', value: space }]),
+      { label: 'Trang con', value: children },
+    ],
+    changes: [{ field: title, before: title, after: 'đã xoá vĩnh viễn' }],
+    impactWarning: 'Không thể hoàn tác. Trang con (nếu có) cũng bị ảnh hưởng.',
+    reversible: false,
+    riskLevel: 'DESTRUCTIVE',
+  }
+}
+
+async function countChildPages(pageId: string, ctx: PreviewContext): Promise<string> {
+  try {
+    const raw = await ctx.readTool('confluence_get_page_children', {
+      parent_id: pageId,
+      limit: CHILD_PAGE_PROBE_LIMIT,
+    })
+    const record = parseJsonish(raw)
+    const list = Array.isArray(raw) ? raw : (record?.['results'] ?? record?.['children'])
+    if (!Array.isArray(list)) return 'không đọc được số trang con'
+    if (list.length >= CHILD_PAGE_PROBE_LIMIT) return `ít nhất ${String(CHILD_PAGE_PROBE_LIMIT)}`
+    return String(list.length)
+  } catch {
+    return 'không đọc được số trang con'
   }
 }
 

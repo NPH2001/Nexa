@@ -10,6 +10,8 @@ import { commitThenRefresh } from '../committed-mutation.js'
 import { getMemoryLimitState, validateMemoryDraft } from './MemoryPanel.helpers.js'
 import { DestructiveActionDialog } from './DestructiveActionDialog.js'
 import { EmptyState, InlineError, LoadingSkeleton } from './StateBlocks.js'
+import { editorOpen, showEditorToggle } from './editor-disclosure-ui.js'
+import { useFocusAfterSave } from './useFocusAfterSave.js'
 import type { Toast } from './Toasts.js'
 
 interface MemoryDraft {
@@ -57,12 +59,25 @@ export function MemoryPanel(props: {
   const [busyAction, setBusyAction] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<MemoryFact | null>(null)
+  const [editorRequested, setEditorRequested] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+  const focusAfterSave = useFocusAfterSave(memories)
 
   const conversationMap = new Map(conversations.map((item) => [item.id, item]))
   const activeMemories = memories.filter((item) => item.status === 'active')
   const archivedMemories = memories.filter((item) => item.status === 'archived')
   const limitState = getMemoryLimitState(activeMemories.length)
+  // Ghi nhớ đã lưu trữ không tính: người dùng vẫn cần tạo ghi nhớ đang dùng đầu tiên.
+  const disclosure = {
+    listEmpty: activeMemories.length === 0,
+    loading: loading || loadError !== null,
+  }
+  const formOpen = editorOpen({
+    ...disclosure,
+    requested: editorRequested,
+    editing: editingId !== null,
+  })
+  const showToggle = showEditorToggle(disclosure) && editingId === null
   const validationMessage = validateMemoryDraft(draft)
 
   const reload = useCallback(async (): Promise<void> => {
@@ -88,8 +103,8 @@ export function MemoryPanel(props: {
   }, [reload])
 
   useEffect(() => {
-    if (editingId !== null) textareaRef.current?.focus()
-  }, [editingId])
+    if (editingId !== null || editorRequested) textareaRef.current?.focus()
+  }, [editingId, editorRequested])
 
   const resetForm = (): void => {
     setDraft(emptyDraft())
@@ -123,14 +138,17 @@ export function MemoryPanel(props: {
     void (async () => {
       setBusyAction(editingId === null ? 'create' : `save:${editingId}`)
       try {
+        let saved: MemoryFact
         if (editingId === null) {
-          await api.memory.create(payload)
+          saved = await api.memory.create(payload)
           props.onToast({ kind: 'success', title: 'Đã lưu ghi nhớ cho Nexa.' })
         } else {
-          await api.memory.update(editingId, payload)
+          saved = await api.memory.update(editingId, payload)
           props.onToast({ kind: 'success', title: 'Đã cập nhật ghi nhớ.' })
         }
         resetForm()
+        setEditorRequested(false)
+        focusAfterSave(`memory-${saved.id}`)
         await reload()
       } catch (error) {
         props.onError(
@@ -206,9 +224,22 @@ export function MemoryPanel(props: {
               cân nhắc gửi kèm các câu hỏi về sau.
             </p>
           </div>
-          <div className="memory-stats" aria-label="Thống kê ghi nhớ">
-            <span className="tag">{String(activeMemories.length)} đang dùng</span>
-            <span className="tag">{String(archivedMemories.length)} đã lưu trữ</span>
+          <div className="goals-header-side">
+            <div className="memory-stats" aria-label="Thống kê ghi nhớ">
+              <span className="tag">{String(activeMemories.length)} đang dùng</span>
+              <span className="tag">{String(archivedMemories.length)} đã lưu trữ</span>
+            </div>
+            {showToggle && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                aria-expanded={formOpen}
+                aria-controls="memory-editor"
+                onClick={() => setEditorRequested((open) => !open)}
+              >
+                Thêm ghi nhớ
+              </button>
+            )}
           </div>
         </div>
 
@@ -230,138 +261,143 @@ export function MemoryPanel(props: {
         </p>
       </section>
 
-      <section className="panel">
-        <h2>{editingId === null ? 'Thêm ghi nhớ mới' : 'Sửa ghi nhớ'}</h2>
-        <div className="memory-form">
-          <label className="field memory-form-full">
-            <span>Nội dung nhớ ({String(draft.content.length)}/500)</span>
-            <textarea
-              ref={textareaRef}
-              className="input memory-textarea"
-              maxLength={500}
-              rows={4}
-              value={draft.content}
-              placeholder="Ví dụ: Gọi tôi là Nhi. Tôi ưu tiên câu trả lời ngắn, có checklist."
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, content: event.target.value }))
-              }
-            />
-          </label>
+      {formOpen && (
+        <section id="memory-editor" className="panel">
+          <h2>{editingId === null ? 'Thêm ghi nhớ mới' : 'Sửa ghi nhớ'}</h2>
+          <div className="memory-form">
+            <label className="field memory-form-full">
+              <span>Nội dung nhớ ({String(draft.content.length)}/500)</span>
+              <textarea
+                ref={textareaRef}
+                className="input memory-textarea"
+                maxLength={500}
+                rows={4}
+                value={draft.content}
+                placeholder="Ví dụ: Gọi tôi là Nhi. Tôi ưu tiên câu trả lời ngắn, có checklist."
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, content: event.target.value }))
+                }
+              />
+            </label>
 
-          <label className="field">
-            <span>Loại ghi nhớ</span>
-            <select
-              className="input"
-              value={draft.kind}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, kind: event.target.value as MemoryFactKind }))
-              }
-            >
-              {MEMORY_KIND_OPTIONS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {KIND_LABELS[kind]}
+            <label className="field">
+              <span>Loại ghi nhớ</span>
+              <select
+                className="input"
+                value={draft.kind}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    kind: event.target.value as MemoryFactKind,
+                  }))
+                }
+              >
+                {MEMORY_KIND_OPTIONS.map((kind) => (
+                  <option key={kind} value={kind}>
+                    {KIND_LABELS[kind]}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="field">
+              <span>Phạm vi</span>
+              <select
+                className="input"
+                value={draft.scope}
+                onChange={(event) =>
+                  setDraft((current) => ({
+                    ...current,
+                    scope: event.target.value as MemoryFactScope,
+                    sourceConversationId:
+                      event.target.value === 'global'
+                        ? current.sourceConversationId
+                        : current.sourceConversationId,
+                  }))
+                }
+              >
+                <option value="global">Toàn cục</option>
+                <option value="conversation">Chỉ một hội thoại</option>
+              </select>
+            </label>
+
+            <label className="field memory-form-full">
+              <span>
+                {draft.scope === 'conversation'
+                  ? 'Hội thoại áp dụng'
+                  : 'Hội thoại nguồn (không bắt buộc)'}
+              </span>
+              <select
+                className="input"
+                value={draft.sourceConversationId}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, sourceConversationId: event.target.value }))
+                }
+              >
+                <option value="">
+                  {draft.scope === 'conversation' ? 'Chọn hội thoại' : 'Không gắn hội thoại nguồn'}
                 </option>
-              ))}
-            </select>
-          </label>
+                {conversations.map((conversation) => (
+                  <option key={conversation.id} value={conversation.id}>
+                    {conversation.title}
+                    {conversation.archivedAt !== null ? ' (đã lưu trữ)' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <label className="field">
-            <span>Phạm vi</span>
-            <select
-              className="input"
-              value={draft.scope}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  scope: event.target.value as MemoryFactScope,
-                  sourceConversationId:
-                    event.target.value === 'global'
-                      ? current.sourceConversationId
-                      : current.sourceConversationId,
-                }))
-              }
-            >
-              <option value="global">Toàn cục</option>
-              <option value="conversation">Chỉ một hội thoại</option>
-            </select>
-          </label>
+            <label className="checkbox memory-form-full">
+              <input
+                type="checkbox"
+                checked={draft.allowExternal}
+                onChange={(event) =>
+                  setDraft((current) => ({ ...current, allowExternal: event.target.checked }))
+                }
+              />
+              <span>
+                Cho phép gửi ghi nhớ này ra ngoài tổ chức
+                <span className="muted small"> — mặc định tắt: ghi nhớ chỉ dùng nội bộ</span>
+              </span>
+            </label>
 
-          <label className="field memory-form-full">
-            <span>
-              {draft.scope === 'conversation'
-                ? 'Hội thoại áp dụng'
-                : 'Hội thoại nguồn (không bắt buộc)'}
-            </span>
-            <select
-              className="input"
-              value={draft.sourceConversationId}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, sourceConversationId: event.target.value }))
-              }
-            >
-              <option value="">
-                {draft.scope === 'conversation' ? 'Chọn hội thoại' : 'Không gắn hội thoại nguồn'}
-              </option>
-              {conversations.map((conversation) => (
-                <option key={conversation.id} value={conversation.id}>
-                  {conversation.title}
-                  {conversation.archivedAt !== null ? ' (đã lưu trữ)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+            {draft.allowExternal && (
+              <p className="external-warning">
+                Bạn đang cho phép ghi nhớ này đi kèm câu hỏi tới provider ngoài tổ chức nếu hội
+                thoại dùng model bên ngoài. Chỉ bật khi nội dung này không nhạy cảm.
+              </p>
+            )}
 
-          <label className="checkbox memory-form-full">
-            <input
-              type="checkbox"
-              checked={draft.allowExternal}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, allowExternal: event.target.checked }))
-              }
-            />
-            <span>
-              Cho phép gửi ghi nhớ này ra ngoài tổ chức
-              <span className="muted small"> — mặc định tắt: ghi nhớ chỉ dùng nội bộ</span>
-            </span>
-          </label>
+            {validationMessage !== null && <p className="error-inline">{validationMessage}</p>}
 
-          {draft.allowExternal && (
-            <p className="external-warning">
-              Bạn đang cho phép ghi nhớ này đi kèm câu hỏi tới provider ngoài tổ chức nếu hội thoại
-              dùng model bên ngoài. Chỉ bật khi nội dung này không nhạy cảm.
-            </p>
-          )}
-
-          {validationMessage !== null && <p className="error-inline">{validationMessage}</p>}
-
-          <div className="actions memory-form-full">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={validationMessage !== null || busyAction !== null}
-              onClick={submit}
-            >
-              {busyAction === 'create'
-                ? 'Đang lưu…'
-                : busyAction?.startsWith('save:')
-                  ? 'Đang cập nhật…'
-                  : editingId === null
-                    ? 'Lưu ghi nhớ'
-                    : 'Cập nhật ghi nhớ'}
-            </button>
-            {editingId !== null && (
+            <div className="actions memory-form-full">
               <button
                 type="button"
-                className="btn"
-                onClick={resetForm}
-                disabled={busyAction !== null}
+                className="btn btn-primary"
+                disabled={validationMessage !== null || busyAction !== null}
+                onClick={submit}
               >
-                Hủy sửa
+                {busyAction === 'create'
+                  ? 'Đang lưu…'
+                  : busyAction?.startsWith('save:')
+                    ? 'Đang cập nhật…'
+                    : editingId === null
+                      ? 'Lưu ghi nhớ'
+                      : 'Cập nhật ghi nhớ'}
               </button>
-            )}
+              {editingId !== null && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={resetForm}
+                  disabled={busyAction !== null}
+                >
+                  Hủy sửa
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Lỗi đặt TRƯỚC danh sách: danh sách rỗng vì không tải được không được trông như
           "chưa nhớ gì". */}
@@ -379,17 +415,6 @@ export function MemoryPanel(props: {
       <MemoryListSection
         title="Ghi nhớ đang dùng"
         empty="Chưa có ghi nhớ nào. Hãy bắt đầu bằng vài điều thật ngắn, ổn định và hữu ích."
-        emptyAction={
-          loadError === null
-            ? {
-                label: 'Ghi điều đầu tiên',
-                onClick: () => {
-                  textareaRef.current?.scrollIntoView({ block: 'center' })
-                  textareaRef.current?.focus()
-                },
-              }
-            : undefined
-        }
         items={activeMemories}
         conversations={conversationMap}
         busyAction={busyAction}
@@ -446,7 +471,6 @@ export function MemoryPanel(props: {
 function MemoryListSection(props: {
   title: string
   empty: string
-  emptyAction?: { label: string; onClick: () => void }
   items: readonly MemoryFact[]
   conversations: ReadonlyMap<string, Conversation>
   busyAction: string | null
@@ -459,7 +483,7 @@ function MemoryListSection(props: {
     <section className="panel">
       <h2>{props.title}</h2>
       {props.items.length === 0 ? (
-        <EmptyState action={props.emptyAction}>
+        <EmptyState>
           <p className="small">{props.empty}</p>
         </EmptyState>
       ) : (
@@ -471,7 +495,7 @@ function MemoryListSection(props: {
                 : (props.conversations.get(fact.sourceConversationId) ?? null)
 
             return (
-              <li key={fact.id} className="memory-card">
+              <li key={fact.id} id={`memory-${fact.id}`} tabIndex={-1} className="memory-card">
                 <div className="memory-card-head">
                   <div className="memory-tags">
                     <span className="tag">{KIND_LABELS[fact.kind]}</span>

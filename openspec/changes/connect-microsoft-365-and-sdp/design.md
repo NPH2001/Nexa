@@ -160,8 +160,12 @@ khoản Windows và bắt người dùng đăng nhập lại; đó chính là đ
   báo lỗi xác thực.
 - Lỗi: HTTP 401 hoặc `status_code 4002` (`UNAUTHORISED`, đối chiếu lại ở Q3) → `SDP_AUTH_FAILED`. 403 của một thao tác cụ thể → lỗi
   quyền của tool, không bắt nhập lại PAT.
-- TLS: on-prem hay dùng CA nội bộ. Client đi qua `net.fetch` của Electron (dùng kho chứng chỉ của
-  Windows) thay vì `fetch` của Node. Không có tuỳ chọn "bỏ qua lỗi chứng chỉ".
+- TLS: on-prem hay dùng CA nội bộ. Client đi qua stack mạng Chromium của Electron (dùng kho chứng
+  chỉ của Windows) thay vì `fetch` của Node. Không có tuỳ chọn "bỏ qua lỗi chứng chỉ".
+  - Sửa 2026-11-29: KHÔNG dùng `net.fetch` mặc định — nó chạy trên `defaultSession`, nơi bộ lọc chặn
+    request của renderer (`applySessionHardening`) huỷ luôn request của main
+    (`net::ERR_BLOCKED_BY_CLIENT`). Mọi request của main đi qua `mainProcessFetch` (`main-fetch.ts`),
+    dùng session riêng `nexa-main-fetch`. Phát hiện khi chạy E2E của `add-startup-tasks`.
 - Redactor thêm header `authtoken` vào danh sách khoá nhạy cảm, cộng một test bằng PAT giả.
 
 ### D8. Bản tin: bốn nguồn mới

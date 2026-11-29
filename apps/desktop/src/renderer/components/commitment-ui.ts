@@ -91,6 +91,48 @@ export function formatCommitmentDate(value: string | null): string {
   return value === null ? 'Không đặt' : formatDateTime(value)
 }
 
+export type CommitmentMetaItem =
+  | { readonly key: 'due' | 'checkIn' | 'updated'; readonly text: string }
+  | { readonly key: 'source'; readonly text: string; readonly conversationId: string | null }
+  | { readonly key: 'case'; readonly text: string; readonly caseId: string }
+
+/**
+ * Dòng thông tin của thẻ cam kết (openspec `list-first-editors` D5): chỉ những trường đã đặt,
+ * theo thứ tự hạn, check-in, nguồn, hồ sơ, cập nhật. Hạn chưa đặt đã được nhãn attention nói, nên
+ * ở đây không lặp lại "Không đặt".
+ *
+ * `sourceTitle`: tên hội thoại nguồn, `null` khi id còn mà hội thoại đã bị xoá.
+ * `caseTitle`: `null` khi không hiện hồ sơ (BA tắt hoặc không gắn).
+ */
+export function commitmentMetaItems(
+  commitment: Commitment,
+  options: { readonly sourceTitle: string | null; readonly caseTitle: string | null },
+): CommitmentMetaItem[] {
+  const items: CommitmentMetaItem[] = []
+  if (commitment.dueAt !== null) {
+    items.push({ key: 'due', text: `Hạn ${formatDateTime(commitment.dueAt)}` })
+  }
+  if (commitment.checkInAt !== null) {
+    items.push({ key: 'checkIn', text: `Check-in ${formatDateTime(commitment.checkInAt)}` })
+  }
+  if (commitment.sourceConversationId !== null) {
+    items.push(
+      options.sourceTitle === null
+        ? { key: 'source', text: 'Hội thoại nguồn đã bị xoá', conversationId: null }
+        : {
+            key: 'source',
+            text: options.sourceTitle,
+            conversationId: commitment.sourceConversationId,
+          },
+    )
+  }
+  if (commitment.caseId !== null && options.caseTitle !== null) {
+    items.push({ key: 'case', text: options.caseTitle, caseId: commitment.caseId })
+  }
+  items.push({ key: 'updated', text: `Cập nhật ${formatDateTime(commitment.updatedAt)}` })
+  return items
+}
+
 function parseTime(value: string | null): number | null {
   if (value === null) return null
   const time = Date.parse(value)

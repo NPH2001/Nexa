@@ -17,20 +17,9 @@ import {
  * thì trả nguyên văn cho model, không trả chuỗi rỗng khiến model tưởng trang trống.
  */
 export function summarizeConfluencePage(raw: unknown, baseUrl: string): ToolResultSummary {
-  const page = parseJsonish(raw)
-  if (page === null) return summarizeGeneric(raw)
-
-  const title = pickPath(page, ['title'], ['metadata', 'title'], ['page', 'title'])
-  const body = pickPath(
-    page,
-    ['body'],
-    ['content'],
-    ['content', 'value'],
-    ['page_content'],
-    ['metadata', 'content'],
-    ['body', 'storage', 'value'],
-    ['page', 'body'],
-  )
+  const parts = readConfluencePage(raw)
+  if (parts === null) return summarizeGeneric(raw)
+  const { page, title, body } = parts
   const url = sanitizeExternalUrl(
     page['url'] ?? asRecord(page['metadata'])?.['url'] ?? asRecord(page['_links'])?.['webui'],
     baseUrl,
@@ -49,6 +38,27 @@ export function summarizeConfluencePage(raw: unknown, baseUrl: string): ToolResu
     ...(id !== undefined ? { targetKey: String(id) } : {}),
     ...(url !== null ? { targetUrl: url } : {}),
   }
+}
+
+/** Tiêu đề và nội dung của một kết quả đọc trang; chuỗi rỗng khi không tìm thấy. */
+export function readConfluencePage(
+  raw: unknown,
+): { page: Record<string, unknown>; title: string; body: string } | null {
+  const page = parseJsonish(raw)
+  if (page === null) return null
+
+  const title = pickPath(page, ['title'], ['metadata', 'title'], ['page', 'title'])
+  const body = pickPath(
+    page,
+    ['body'],
+    ['content'],
+    ['content', 'value'],
+    ['page_content'],
+    ['metadata', 'content'],
+    ['body', 'storage', 'value'],
+    ['page', 'body'],
+  )
+  return { page, title, body }
 }
 
 /** Dùng cho tool trả về danh sách phẳng (comment, label, attachment, template…). */

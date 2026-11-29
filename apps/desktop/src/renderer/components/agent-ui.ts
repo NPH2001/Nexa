@@ -1,5 +1,6 @@
 import { isExternalProvider } from '@nexa/shared-types/renderer'
-import type { Agent, ChatModelProvider } from '@nexa/shared-types/renderer'
+import type { Agent, AgentIcon, ChatModelProvider } from '@nexa/shared-types/renderer'
+import type { UiIconName } from './UiIcon.js'
 
 /**
  * Logic thuần của màn hình Agent: nhãn, kiểm tra form, quyết định hiện cảnh báo.
@@ -29,6 +30,24 @@ export const emptyAgentDraft = (): AgentDraft => ({
   baWorkbench: true,
   modelKey: '',
 })
+
+/**
+ * Hình vẽ và tên cho từng biểu tượng agent. Giá trị lưu trữ vẫn là emoji (khoá trong DB và schema
+ * IPC), nhưng không bao giờ hiện emoji ra màn hình: máy không có font emoji sẽ thấy ô vuông trống.
+ */
+export const AGENT_ICON_VIEW: Record<
+  AgentIcon,
+  { readonly icon: UiIconName; readonly label: string }
+> = {
+  '🤖': { icon: 'agent', label: 'Trợ lý' },
+  '📝': { icon: 'note', label: 'Ghi chép' },
+  '📊': { icon: 'activity', label: 'Số liệu' },
+  '🔍': { icon: 'search', label: 'Tra cứu' },
+  '📚': { icon: 'book', label: 'Tài liệu' },
+  '🧭': { icon: 'compass', label: 'Định hướng' },
+  '🛠️': { icon: 'tool', label: 'Kỹ thuật' },
+  '💡': { icon: 'bulb', label: 'Ý tưởng' },
+}
 
 /** Nhãn tiếng Việt cho từng trần tool; bắt buộc phủ đủ mọi preset (xem test). */
 export const TOOL_CEILING_LABELS: Record<Agent['toolCeiling'], string> = {

@@ -1,8 +1,9 @@
-import { isExternalProvider, type LlmProvider } from '@nexa/shared-types'
+import type { LlmProvider } from '@nexa/shared-types'
 import { newRequestId, type Logger } from '@nexa/observability'
 import type { ChatRequest, ChatResult, RequestContext } from '@nexa/llm-client'
 import type { Briefing, BriefingItem } from '@nexa/daily-briefing'
 import type { BriefingSummaryView } from '@nexa/shared-types'
+import { openOneShotModel } from './one-shot-model.js'
 
 /**
  * Đoạn dẫn đầu bản tin (openspec `add-daily-briefing`).
@@ -107,19 +108,12 @@ export async function summarizeBriefing(
 
   const started = Date.now()
   try {
-    const config = deps.resolveModel()
-
-    // Cùng cổng chia sẻ với `commitmentContextEnabled`: nội dung cam kết là kế hoạch nội bộ, nó
-    // không mặc nhiên rời tổ chức chỉ vì người dùng bật đoạn dẫn. Lọc ở đây, ngay trước lời gọi.
-    if (isExternalProvider(config.provider)) {
-      deps.logger.info('briefing-summary-withheld', { reason: 'external_provider' })
-      return { status: 'unavailable', text: null }
-    }
-
-    const llm = deps.buildLlmClient(config.provider, deps.timeoutMs())
+    // Nội dung cam kết là kế hoạch nội bộ: không mặc nhiên rời tổ chức chỉ vì người dùng bật đoạn
+    // dẫn. Provider ngoài ⇒ ném ⇒ `catch` bên dưới trả `unavailable`.
+    const { modelId, llm } = openOneShotModel(deps, 'internal_only', deps.timeoutMs())
     const result = await llm.complete(
       {
-        model: config.modelId,
+        model: modelId,
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: buildSummaryPrompt(briefing) },
