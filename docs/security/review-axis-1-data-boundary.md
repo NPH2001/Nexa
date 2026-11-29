@@ -3,7 +3,7 @@
 - Ngày: 2026-11-29 · Nhánh: `feat/connect-m365-sdp`
 - Phạm vi: dữ liệu nội bộ có ra được provider ngoài không; nội dung độc hại có điều khiển được
   hành động không.
-- Trạng thái: **F1, F2 đã sửa** (2026-11-29, có test hợp đồng). F3, F5 còn mở, mỗi lỗi có test
+- Trạng thái: **F1, F2, F3 đã sửa** (2026-11-29, có test hợp đồng). F5 còn mở, mỗi lỗi có test
   `it.fails` khoá lại: test xanh khi lỗi còn đó, đỏ ngay khi lỗi được sửa — người sửa gỡ `.fails`
   để test thành hợp đồng. F4 chờ ATTT, F6 chưa làm.
 
@@ -13,7 +13,7 @@
 | --- | --- | -------------------------------------------------------------------------- | -------------------------------------------- |
 | F1  | ✅  | Chat ChatGPT/Codex chạy được lệnh shell không qua duyệt; nạp MCP cá nhân   | Chạy thật `codex-cli 0.151.0` — **đã sửa**   |
 | F2  | ✅  | Đổi model giữa hội thoại đẩy nội dung mail/Teams/SDP ra provider ngoài     | `chat-controller.test.ts` — **đã sửa**       |
-| F3  | 🟠  | Trích xuất và gợi ý BA gửi tài liệu nguồn tới model mặc định, kể cả OpenAI | `ba-extraction.test.ts`, `ba-review.test.ts` |
+| F3  | ✅  | Trích xuất và gợi ý BA gửi tài liệu nguồn tới model mặc định, kể cả OpenAI | `ba-extraction.test.ts`, `ba-review.test.ts` |
 | F4  | 🟠  | Ranh giới chỉ phủ Outlook/Teams/SDP; Jira/Confluence/Redmine/XWiki tự do   | Đọc mã — quyết định của ATTT                 |
 | F5  | 🟠  | Allowlist rỗng (mặc định) cho mở mọi link https — kênh rò qua một cú click | `window.test.ts` — 1 test `it.fails`         |
 | F6  | 🟡  | Kết quả tool vào context không có rào "đây là dữ liệu, không phải chỉ dẫn" | Đọc mã                                       |
@@ -109,13 +109,17 @@ tóm tắt mail đi ra ngoài. Cùng đường đó áp cho tri thức BA và ca
   hội thoại. Gắn theo cách này thì gần như mọi hội thoại có bật BA đều bị khoá ở provider nội bộ —
   cần chủ sản phẩm quyết.
 
-## F3 🟠 Job BA không kiểm provider
+## F3 ✅ Job BA không kiểm provider
 
 `BaExtractionJob.run` (`ba-extraction.ts:138`) và `BaReviewService.suggestWording`
 (`ba-review.ts:194`) lấy `models.resolveForConversation(null, null)` — model mặc định — rồi gọi
 thẳng. Model mặc định có thể là OpenAI. Spec `ba-knowledge-base` loại tri thức khỏi context provider
 ngoài, nhưng tài liệu nguồn sinh ra tri thức thì đi ra. `bank-checklist.ts:105` đã làm đúng: từ chối
 khi provider không phải LiteLLM — áp cùng chốt đó cho hai job BA.
+
+**Đã sửa (2026-11-29)** theo cấu trúc chứ không vá từng chỗ — xem [trục 4, K1](review-axis-4-architecture.md):
+cả năm job gọi model một lần đi qua `openOneShotModel` với `dataScope` bắt buộc. Hai test `it.fails`
+đã thành test hợp đồng; test đột biến đổi phạm vi sang `public` làm đỏ cả bốn job nội bộ.
 
 ## F4 🟠 Phân loại "chỉ nội bộ" chưa nhất quán
 

@@ -342,11 +342,11 @@ describe('áp dụng một finding', () => {
 })
 
 /**
- * Lỗi đã biết — phản biện trục 1, F3. `it.fails` xanh khi lỗi còn đó; sửa xong thì gỡ `.fails`.
+ * Phản biện trục 1, F3 — đã sửa qua `openOneShotModel` (trục 4, K1).
  * Gợi ý câu chữ gửi tóm tắt item BA tới model mặc định mà không kiểm provider.
  */
-describe('ranh giới dữ liệu (lỗi đã biết F3)', () => {
-  it.fails('không gửi nội dung item BA tới provider ngoài tổ chức', async () => {
+describe('ranh giới dữ liệu (F3)', () => {
+  it('không gửi nội dung item BA tới provider ngoài tổ chức', async () => {
     ctx = makeTempStore()
     const { service, documentId, llm } = setup(ctx, { provider: 'openai' })
     const target = service.run(documentId).findings.find((f) => f.ruleId === 'R-UC-03')

@@ -2,6 +2,7 @@ import type { LlmProvider, StartupTaskSummaryStatus } from '@nexa/shared-types'
 import { newRequestId, type Logger } from '@nexa/observability'
 import type { ChatRequest, ChatResult, RequestContext } from '@nexa/llm-client'
 import type { SelectedEntry } from '@nexa/startup-tasks'
+import { openOneShotModel } from './one-shot-model.js'
 
 /**
  * Tóm tắt bài cho công việc tự động (openspec `add-startup-tasks`, D5).
@@ -88,11 +89,11 @@ export async function summarizeStartupTask(
   if (entries.length === 0) return { status: 'skipped', text: null }
   const started = Date.now()
   try {
-    const config = deps.resolveModel()
-    const llm = deps.buildLlmClient(config.provider, deps.timeoutMs())
+    // Spec `startup-tasks`: tin công khai, được tới provider ngoài (xem phản biện trục 4, K1).
+    const { modelId, llm } = openOneShotModel(deps, 'public', deps.timeoutMs())
     const result = await llm.complete(
       {
-        model: config.modelId,
+        model: modelId,
         messages: buildStartupSummaryMessages(instructions, entries),
         temperature: 0.2,
         maxTokens: MAX_TOKENS,

@@ -183,14 +183,14 @@ describe('job trích xuất', () => {
 })
 
 /**
- * Lỗi đã biết — phản biện trục 1, F3. `it.fails` xanh khi lỗi còn đó; sửa xong thì gỡ `.fails`.
+ * Phản biện trục 1, F3 — đã sửa qua `openOneShotModel` (trục 4, K1).
  *
  * Spec `ba-knowledge-base` loại tri thức nghiệp vụ khỏi context của provider ngoài, nhưng job này
  * gửi chính tài liệu nguồn sinh ra tri thức đó tới model mặc định, bất kể provider. Job checklist
  * ngân hàng (`bank-checklist.ts`) đã chặn đúng cách: chỉ chạy với LiteLLM.
  */
-describe('ranh giới dữ liệu (lỗi đã biết F3)', () => {
-  it.fails('không gửi tài liệu BA tới provider ngoài tổ chức', async () => {
+describe('ranh giới dữ liệu (F3)', () => {
+  it('không gửi tài liệu BA tới provider ngoài tổ chức', async () => {
     ctx = makeTempStore()
     const llm = new FakeLlm([useCaseJson('uc-1', 'Khách hàng đặt đơn')])
     const { job, documentId } = makeJob(llm, ctx, 'openai')

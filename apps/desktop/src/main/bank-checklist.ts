@@ -13,6 +13,7 @@ import { newRequestId, type Logger } from '@nexa/observability'
 import { ERROR_CODES, NexaError, type AppSettings, type LlmProvider } from '@nexa/shared-types'
 import { z } from 'zod'
 import type { ResourceReader } from './ba-standards.js'
+import { openOneShotModel, stripJsonFence } from './one-shot-model.js'
 
 const templateFileSchema = z.object({ templates: z.array(z.unknown()) })
 export const MAX_BANK_EXTRACTION_ATTEMPTS = 3
@@ -73,12 +74,6 @@ export function loadBankChecklistTemplates(
   return templates
 }
 
-function stripFence(raw: string): string {
-  const trimmed = raw.trim()
-  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n?```$/.exec(trimmed)
-  return fenced?.[1]?.trim() ?? trimmed
-}
-
 export class BankChecklistService {
   private readonly now: () => Date
 
@@ -103,13 +98,11 @@ export class BankChecklistService {
       return { documentType: 'other', fields: [], needsReview: true }
     }
 
-    const config = this.deps.resolveModel()
-    if (config.provider !== 'litellm') {
-      throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
-        safeDetail: 'bank document extraction requires a configured LiteLLM model',
-      })
-    }
-    const llm = this.deps.buildLlmClient('litellm', this.deps.settings().llmTimeoutMs)
+    const { modelId, llm } = openOneShotModel(
+      this.deps,
+      'internal_only',
+      this.deps.settings().llmTimeoutMs,
+    )
     const body = document.chunks
       .map((chunk) => `[${chunk.locationLabel}]\n${chunk.text}`)
       .join('\n\n')
@@ -118,7 +111,7 @@ export class BankChecklistService {
     for (let attempt = 1; attempt <= MAX_BANK_EXTRACTION_ATTEMPTS; attempt += 1) {
       const result = await llm.complete(
         {
-          model: config.modelId,
+          model: modelId,
           temperature: 0,
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
@@ -138,7 +131,7 @@ export class BankChecklistService {
 
       let json: unknown
       try {
-        json = JSON.parse(stripFence(result.text))
+        json = JSON.parse(stripJsonFence(result.text))
       } catch {
         lastIssue = 'không phải JSON hợp lệ'
         continue
