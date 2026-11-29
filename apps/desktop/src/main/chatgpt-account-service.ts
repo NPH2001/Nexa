@@ -84,13 +84,13 @@ export interface ChatGptAccountServiceOptions {
   readonly policy: Pick<OrgPolicy, 'allowDirectOpenAi'>
 }
 
-/**
- * Loại item không mang hành động. Mọi loại khác (lệnh, MCP, web, ảnh, sub-agent…) — kể cả loại
- * Codex thêm ở phiên bản sau — làm lượt bị dừng: allowlist, không phải denylist.
- */
 /** Đủ cho taskkill/SIGTERM; quá hạn thì vẫn dọn — tệ nhất là một file bị khoá, lần sau dọn tiếp. */
 const STOP_TIMEOUT_MS = 3_000
 
+/**
+ * Loại item không mang hành động. Mọi loại khác (lệnh, MCP, web, ảnh, sub-agent…) — kể cả loại
+ * Codex thêm ở phiên bản sau — làm lượt bị dừng: allowlist, không phải denylist (ADR 0014).
+ */
 const TEXT_ONLY_ITEM_TYPES: ReadonlySet<string> = new Set([
   'userMessage',
   'agentMessage',

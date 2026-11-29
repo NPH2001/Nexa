@@ -21,6 +21,7 @@ Câu hỏi tương ứng nằm ở [`docs/OPEN-QUESTIONS.md`](../../OPEN-QUESTIO
 | [0011](0011-custom-agent-tool-ceiling.md) | Agent tuỳ biến: trần tool là phép giao trong tập preset đóng | Đề xuất | — |
 | [0012](0012-direct-rest-tool-source-and-wam.md) | Nguồn tool REST trực tiếp (Graph, SDP) và SSO Microsoft 365 qua WAM | Đề xuất | N1–N4 |
 | [0013](0013-landscape-diagram-svg.md) | Sơ đồ kiến trúc hệ thống vẽ bằng SVG tự dựng (thay D8 riêng cho sơ đồ kiến trúc) | Đề xuất | — |
+| [0014](0014-chatgpt-via-codex-app-server.md) | Chat qua tài khoản ChatGPT bằng Codex app-server — kênh văn bản thuần | Đề xuất (ghi sau sự việc) | F1, S1, S2, K2, K3 |
 
 ## Cách dùng
 

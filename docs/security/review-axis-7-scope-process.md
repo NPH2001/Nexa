@@ -4,7 +4,7 @@
 - Phạm vi: phạm vi đang có so với phạm vi MVP (`design-doc-v1.1.md` §2), mặc định khi xuất xưởng,
   và quy trình đưa thay đổi vào repo. Đây là trục cuối; nó nhìn lại sáu trục trước.
 - Trạng thái: **chưa sửa gì.** P1 là rủi ro đã được chấp nhận — G1 được xác nhận giữ nguyên ngày
-  2026-11-29 sau phản biện. P2–P4 cần quyết định của người làm sản phẩm, không phải bản vá.
+  2026-11-29 sau phản biện. P3 đã làm (ADR 0014). P2, P4 cần quyết định của người làm sản phẩm, không phải bản vá.
 
 ## Tóm tắt
 
@@ -12,7 +12,7 @@
 | --- | --- | ------------------------------------------------------------------------------------------------------- |
 | P1  | ⚪  | Mặc định bật mọi tool ghi — kể cả hai tool xoá vĩnh viễn — và cho phép OpenAI trực tiếp                 |
 | P2  | 🟠  | Phạm vi đã vượt xa MVP trong khi chưa tích hợp nào chạy với hệ thống thật; rủi ro tập trung ở phần vượt |
-| P3  | 🟠  | Tích hợp ChatGPT/Codex vào repo không qua openspec hay ADR — và là vùng có nhiều phát hiện nhất         |
+| P3  | ✅  | Tích hợp ChatGPT/Codex vào repo không qua openspec hay ADR — và là vùng có nhiều phát hiện nhất         |
 | P4  | 🟡  | Đơn vị review quá lớn: một commit 206 file, nhánh hiện tại 332 file so với `main`                       |
 
 ## P1 ⚪ Mặc định là bề mặt lớn nhất — rủi ro đã chấp nhận (G1)
@@ -92,7 +92,7 @@ ghi duy nhất thuộc MVP, `jira_create_issue`, **đạt** test preview của t
 cho Jira/Confluence trước; tính năng ngoài MVP vào pilot từng cái, sau khi task chạy thật của nó
 xong.
 
-## P3 🟠 Tính năng không qua quy trình
+## P3 ✅ Tính năng không qua quy trình
 
 Repo có quy trình rõ: openspec change (proposal → design → spec → tasks) và ADR cho quyết định kiến
 trúc. Nơi quy trình được dùng, nó bắt được rủi ro từ trước — ví dụ design của
@@ -110,6 +110,11 @@ rác).
 phản biện này (`CODEX_HOME` riêng, tắt tool chạy lệnh, allowlist item, dọn dữ liệu mỗi phiên, keyring
 chờ Windows). Và một quy tắc trong `CONTRIBUTING.md`: tích hợp một tiến trình hay dịch vụ bên ngoài
 mới thì phải có openspec change.
+
+**Đã làm:** ADR 0014 (`docs/architecture/adr/0014-chatgpt-via-codex-app-server.md`) — bối cảnh,
+bảy quyết định, phương án đã loại, và bảng việc còn mở (token keyring, log trong phiên, `codex` không
+ghim phiên bản, K2). `CONTRIBUTING.md` có quy tắc: tiến trình/dịch vụ ngoài mới cần openspec change,
+và ADR nếu thêm đường dữ liệu ra khỏi máy.
 
 ## P4 🟡 Đơn vị review quá lớn
 
