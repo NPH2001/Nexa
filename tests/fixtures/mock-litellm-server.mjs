@@ -188,6 +188,22 @@ const server = createServer((req, res) => {
           )
           return
         }
+        // Tóm tắt của công việc tự động (openspec `add-startup-tasks`). Trả lời CÓ markdown để
+        // E2E thấy thẻ Hôm nay render nó, chứ không hiện nguyên ký tự `##`.
+        if (systemPrompt.includes('Bạn tổng hợp tin tức cho người dùng')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(
+            JSON.stringify({
+              choices: [
+                {
+                  finish_reason: 'stop',
+                  message: { content: '## Tin nổi bật\n- Tóm tắt tin AI từ mock (news.example)' },
+                },
+              ],
+            }),
+          )
+          return
+        }
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(
           JSON.stringify({

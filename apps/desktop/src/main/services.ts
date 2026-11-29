@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, net, safeStorage, shell, type BrowserWindow } from 'electron'
+import { app, safeStorage, shell, type BrowserWindow } from 'electron'
 import type { AppSettings, McpStatusEvent, OrgPolicy } from '@nexa/shared-types'
 import { ERROR_CODES, type ErrorCode } from '@nexa/shared-types'
 import {
@@ -24,6 +24,7 @@ import {
   BaDocumentRepository,
   BaKnowledgeRepository,
   BaLandscapeRepository,
+  StartupTaskRepository,
   BaReviewRepository,
   BankChecklistRepository,
   CheckInRepository,
@@ -84,6 +85,8 @@ import { FileBroker } from './file-broker.js'
 import { FileWriter } from './file-writer.js'
 import { ProactiveCheckInService } from './proactive-check-in-service.js'
 import { DailyBriefingService } from './briefing-service.js'
+import { StartupTaskService } from './startup-task-service.js'
+import { mainProcessFetch } from './main-fetch.js'
 import { ChatGptAccountService } from './chatgpt-account-service.js'
 
 /**
@@ -116,6 +119,7 @@ export interface NexaServices {
   readonly activity: ActivityRepository
   readonly checkIns: ProactiveCheckInService
   readonly briefing: DailyBriefingService
+  readonly startupTasks: StartupTaskService
   readonly memory: MemoryRepository
   readonly agents: AgentRepository
   readonly baKnowledge: BaKnowledgeRepository
@@ -162,6 +166,7 @@ export interface NexaServices {
 export interface BootstrapOptions {
   readonly onMcpStatus: (event: McpStatusEvent) => void
   readonly onCheckInsChanged?: (changedAt: string) => void
+  readonly onStartupTasksChanged?: () => void
   readonly isDevelopment: boolean
 }
 
@@ -449,6 +454,26 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
       },
       logger,
     }),
+    startupTasks: new StartupTaskService({
+      profileId: profile.id,
+      repository: new StartupTaskRepository(store),
+      conversations,
+      enabled: () => settings.get().features.startupTasks,
+      urlPolicy: () => ({
+        allowedDomains: policy.allowedDomains,
+        allowInsecureLoopback: opts.isDevelopment,
+      }),
+      fetch: mainProcessFetch,
+      summary: {
+        resolveModel: () => models.resolveForConversation(null, null),
+        buildLlmClient: (provider, timeoutMs) =>
+          services.connections.buildLlmClient(provider, timeoutMs),
+        timeoutMs: () => settings.get().llmTimeoutMs,
+        logger,
+      },
+      logger,
+      onChanged: opts.onStartupTasksChanged,
+    }),
     baStandards,
     bankChecklists,
     bankChecklist: new BankChecklistService({
@@ -544,11 +569,8 @@ assertDisjointToolNames({
   m365: buildGraphTools(),
 })
 
-/**
- * `net.fetch` của Electron đi qua stack mạng Chromium, nên dùng kho chứng chỉ của Windows — nơi CA
- * nội bộ đã được cài cho máy chủ on-prem (D7). `fetch` của Node không đọc kho đó.
- */
-const electronFetch: FetchLike = (url, init) => net.fetch(url, init)
+/** Client SDP/Graph nhận fetch qua kiểu hẹp `FetchLike`; bản thật là `mainProcessFetch`. */
+const electronFetch: FetchLike = (url, init) => mainProcessFetch(url, init)
 
 const M365_HOSTS = ['https://graph.microsoft.com', 'https://login.microsoftonline.com'] as const
 
@@ -571,7 +593,8 @@ export async function initM365(
       return false
     }
   })
-  if (!hostsAllowed) services.logger.warn('m365-hosts-not-allowed', { hostCount: M365_HOSTS.length })
+  if (!hostsAllowed)
+    services.logger.warn('m365-hosts-not-allowed', { hostCount: M365_HOSTS.length })
   const setup = await createMsalSetup({
     platform: process.platform,
     clientId: hostsAllowed ? app365?.clientId : undefined,

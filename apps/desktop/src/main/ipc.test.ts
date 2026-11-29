@@ -1714,3 +1714,61 @@ describe('IPC — sơ đồ kiến trúc (add-system-landscape-simulator)', () =
     expect(repo.save).not.toHaveBeenCalled()
   })
 })
+
+describe('IPC — công việc tự động (add-startup-tasks)', () => {
+  const TASK_ID = '00000000-0000-4000-8000-0000000000c1'
+
+  function withStartupTasks(h: ReturnType<typeof registerHarness>) {
+    const service = {
+      list: vi.fn(() => []),
+      save: vi.fn(() => ({ ok: true })),
+      delete: vi.fn(),
+      setEnabled: vi.fn(),
+      runNow: vi.fn(async () => ({})),
+      followUp: vi.fn(() => ({ conversationId: CONVERSATION_ID })),
+    }
+    Object.assign(h.services, { startupTasks: service })
+    return service
+  }
+
+  it('chuyển input đã validate cho service', async () => {
+    const h = registerHarness()
+    const service = withStartupTasks(h)
+
+    await h.handlers.get('startupTask:save')?.(
+      {},
+      {
+        name: ' Tin AI ',
+        feedUrls: ['https://a.example/rss'],
+      },
+    )
+    await h.handlers.get('startupTask:runNow')?.({}, { id: TASK_ID })
+    const followUp = await h.handlers.get('startupTask:followUp')?.({}, { id: TASK_ID })
+
+    expect(service.save).toHaveBeenCalledWith({
+      name: 'Tin AI',
+      instructions: '',
+      feedUrls: ['https://a.example/rss'],
+      enabled: true,
+    })
+    expect(service.runNow).toHaveBeenCalledWith(TASK_ID)
+    expect(followUp).toMatchObject({ data: { conversationId: CONVERSATION_ID } })
+  })
+
+  it('từ chối profileId do renderer gửi và không gọi service', async () => {
+    const h = registerHarness()
+    const service = withStartupTasks(h)
+
+    const result = await h.handlers.get('startupTask:save')?.(
+      {},
+      {
+        name: 'x',
+        feedUrls: ['https://a.example/rss'],
+        profileId: 'someone-else',
+      },
+    )
+
+    expect(result).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(service.save).not.toHaveBeenCalled()
+  })
+})

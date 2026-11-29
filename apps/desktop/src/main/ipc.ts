@@ -211,6 +211,7 @@ function buildHandlers(ctx: IpcContext): HandlerMap {
     ...registerCheckInHandlers(ctx),
     ...registerActivityHandlers(ctx),
     ...registerBriefingHandlers(ctx),
+    ...registerStartupTaskHandlers(ctx),
     ...registerBaHandlers(ctx),
     ...registerChatHandlers(ctx),
     ...registerFileHandlers(ctx),
@@ -694,6 +695,27 @@ function registerBriefingHandlers(ctx: IpcContext): HandlersOf<'briefing'> {
     // Không nhận tham số: JQL do main dựng, và schema đã strip mọi thứ renderer gửi kèm.
     'briefing:get': () => services.briefing.get(),
     'briefing:refresh': () => services.briefing.refresh(),
+  }
+}
+
+// ── Công việc tự động lúc mở app ────────────────────────────────────
+/**
+ * Hàng rào cờ `features.startupTasks` và kiểm quyền sở hữu nằm trong `StartupTaskService`, để
+ * lượt chạy lúc khởi động (không đi qua IPC) cũng chịu đúng một cổng.
+ */
+function registerStartupTaskHandlers(ctx: IpcContext): HandlersOf<'startupTask'> {
+  const { services } = ctx
+
+  return {
+    'startupTask:list': () => services.startupTasks.list(),
+    'startupTask:save': (input) => services.startupTasks.save(input),
+    'startupTask:delete': (input) => {
+      services.startupTasks.delete(input.id)
+      return { ok: true }
+    },
+    'startupTask:setEnabled': (input) => services.startupTasks.setEnabled(input.id, input.enabled),
+    'startupTask:runNow': (input) => services.startupTasks.runNow(input.id),
+    'startupTask:followUp': (input) => services.startupTasks.followUp(input.id),
   }
 }
 

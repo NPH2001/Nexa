@@ -5,6 +5,10 @@ import {
   AGENT_ICONS,
   AGENT_INSTRUCTIONS_MAX,
   AGENT_NAME_MAX,
+  STARTUP_TASK_FEED_URL_MAX,
+  STARTUP_TASK_FEEDS_MAX,
+  STARTUP_TASK_INSTRUCTIONS_MAX,
+  STARTUP_TASK_NAME_MAX,
   ACTIVITY_STATUSES,
   ACTIVITY_TYPES,
   ACTIVITY_SUBJECT_TYPES,
@@ -623,6 +627,33 @@ export const briefingRefreshSchema = z.object({})
 
 export const emptySchema = z.object({})
 
+// ── Công việc tự động lúc mở app (openspec `add-startup-tasks`) ──────────
+
+/**
+ * Hình dạng URL được kiểm ở đây; scheme, credential và allowlist domain do main kiểm bằng
+ * `validateBaseUrl` — chỉ main biết policy của tổ chức.
+ */
+export const startupTaskSaveSchema = z
+  .object({
+    /** Có id = sửa công việc đã có; không có = tạo mới. */
+    id: z.string().uuid().optional(),
+    name: z.string().trim().min(1).max(STARTUP_TASK_NAME_MAX),
+    instructions: z.string().trim().max(STARTUP_TASK_INSTRUCTIONS_MAX).default(''),
+    feedUrls: z
+      .array(z.string().trim().min(1).max(STARTUP_TASK_FEED_URL_MAX))
+      .min(1)
+      .max(STARTUP_TASK_FEEDS_MAX),
+    enabled: z.boolean().default(true),
+  })
+  .strict()
+
+export const startupTaskRefSchema = z.object({ id: z.string().uuid() })
+
+export const startupTaskSetEnabledSchema = z.object({
+  id: z.string().uuid(),
+  enabled: z.boolean(),
+})
+
 /**
  * Bảng tra cứu channel → schema. Main process đăng ký handler dựa vào đúng bảng này,
  * nên không thể lỡ quên validate một channel.
@@ -720,6 +751,13 @@ export const IPC_SCHEMAS = {
   'briefing:get': briefingGetSchema,
   'briefing:refresh': briefingRefreshSchema,
 
+  'startupTask:list': emptySchema,
+  'startupTask:save': startupTaskSaveSchema,
+  'startupTask:delete': startupTaskRefSchema,
+  'startupTask:setEnabled': startupTaskSetEnabledSchema,
+  'startupTask:runNow': startupTaskRefSchema,
+  'startupTask:followUp': startupTaskRefSchema,
+
   'chat:send': chatSendSchema,
   'chat:cancel': chatCancelSchema,
 
@@ -806,6 +844,11 @@ export interface McpStatusEvent {
 }
 
 export interface CheckInsChangedEvent {
+  readonly changedAt: string
+}
+
+/** Công việc tự động bắt đầu/xong một lượt chạy; renderer gọi lại `startupTask:list`. */
+export interface StartupTasksChangedEvent {
   readonly changedAt: string
 }
 

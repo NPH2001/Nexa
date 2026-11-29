@@ -1,7 +1,7 @@
 import type { Connection, ConnectionType } from '@nexa/shared-types/renderer'
 
 /**
- * Cấu trúc màn Cài đặt: 14 mục gom vào 4 nhóm, kèm trạng thái kết nối của từng mục.
+ * Cấu trúc màn Cài đặt: 15 mục gom vào 4 nhóm, kèm trạng thái kết nối của từng mục.
  *
  * Trước đây 12 tab nằm ngang hàng nhau. Đó đúng kiểu màn quản trị dày đặc mà DESIGN.md tránh,
  * và người dùng mới không biết mục nào phải làm trước. Tách khỏi `SettingsView.tsx` để luật
@@ -21,6 +21,7 @@ export type SettingsTab =
   | 'm365'
   | 'memory'
   | 'data'
+  | 'startupTasks'
   | 'appearance'
   | 'about'
 
@@ -65,6 +66,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     id: 'app',
     label: 'Ứng dụng',
     tabs: [
+      { id: 'startupTasks', label: 'Công việc tự động' },
       { id: 'appearance', label: 'Giao diện' },
       { id: 'about', label: 'Chẩn đoán' },
     ],

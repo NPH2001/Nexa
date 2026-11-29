@@ -64,6 +64,13 @@ export const IPC_CHANNEL_NAMES = [
   'briefing:get',
   'briefing:refresh',
 
+  'startupTask:list',
+  'startupTask:save',
+  'startupTask:delete',
+  'startupTask:setEnabled',
+  'startupTask:runNow',
+  'startupTask:followUp',
+
   'ba:knowledge:list',
   'ba:knowledge:create',
   'ba:knowledge:update',
@@ -132,6 +139,7 @@ export const NEXA_EVENTS = {
   toolStatus: 'nexa:tool-status',
   mcpStatus: 'nexa:mcp-status',
   checkInsChanged: 'nexa:checkins-changed',
+  startupTasksChanged: 'nexa:startup-tasks-changed',
   /** Có bản cập nhật không bắt buộc. Trường hợp bắt buộc/thu hồi do main chặn thẳng. */
   updateAvailable: 'nexa:update-available',
   /**

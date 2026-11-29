@@ -1012,6 +1012,40 @@ export const MIGRATIONS: readonly Migration[] = [
       DROP TABLE IF EXISTS ba_landscapes;
     `,
   },
+  {
+    version: 17,
+    name: 'startup-tasks',
+    /**
+     * Công việc tự động lúc mở app (openspec `add-startup-tasks`, D6). Tên, hướng dẫn và URL feed
+     * nằm trong `payload_ciphertext`; cột rõ chỉ là thứ main cần để lọc mà không giải mã.
+     *
+     * `startup_task_runs` giữ ĐÚNG một hàng mỗi công việc — kết quả mới nhất. Không giữ lịch sử
+     * nên không cần job retention; xoá công việc thì CASCADE xoá kết quả.
+     */
+    up: `
+      CREATE TABLE startup_tasks (
+        id                 TEXT PRIMARY KEY,
+        profile_id         TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        enabled            INTEGER NOT NULL DEFAULT 1,
+        payload_ciphertext TEXT NOT NULL,
+        created_at         TEXT NOT NULL,
+        updated_at         TEXT NOT NULL
+      );
+      CREATE INDEX idx_startup_tasks_profile ON startup_tasks(profile_id, created_at);
+
+      CREATE TABLE startup_task_runs (
+        task_id            TEXT PRIMARY KEY REFERENCES startup_tasks(id) ON DELETE CASCADE,
+        status             TEXT NOT NULL CHECK (status IN ('ok', 'partial', 'failed')),
+        finished_at        TEXT NOT NULL,
+        payload_ciphertext TEXT NOT NULL
+      );
+    `,
+    down: `
+      DROP TABLE IF EXISTS startup_task_runs;
+      DROP TABLE IF EXISTS startup_tasks;
+    `,
+  },
+
 ]
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

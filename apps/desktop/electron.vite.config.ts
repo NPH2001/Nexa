@@ -19,6 +19,7 @@ const WORKSPACE_PACKAGES = [
   'microsoft-graph',
   'connection-config',
   'daily-briefing',
+  'startup-tasks',
   'document-checklist',
   'document-processor',
   'agent-runtime',

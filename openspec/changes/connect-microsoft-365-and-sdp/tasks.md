@@ -56,5 +56,6 @@
 - [x] 7.1 ADR mới: nguồn tool REST trực tiếp (`DirectToolSource`) và SSO qua WAM
 - [x] 7.2 `docs/OPEN-QUESTIONS.md`: đóng K1, thêm Q1–Q4; `docs/security/threat-model.md`: Graph token, PAT SDP, prompt injection từ mail/chat
 - [x] 7.3 `DESIGN.md` (khối lịch họp, mục Kết nối mới) và `docs/RUNBOOK.md` (cấu hình policy, allowedDomains, lỗi AADSTS thường gặp)
+- [x] 7.5 Request SDP/Graph đi qua session riêng (`main-fetch.ts`) thay vì `net.fetch` của `defaultSession` — trước đó mọi request bị bộ lọc renderer huỷ (`ERR_BLOCKED_BY_CLIENT`); có unit test, E2E 42/42
 - [ ] 7.4 `pnpm verify` sạch; chạy thử trên Windows thật với tài khoản tổ chức và máy chủ SDP thật
       - 2026-11-29: `pnpm verify` sạch (116 file / 1666 test). Còn phần chạy thử trên Windows thật — cần tài khoản tổ chức, app registration (Q4) và SDP thật.

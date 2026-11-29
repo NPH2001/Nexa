@@ -55,6 +55,7 @@ function start(): void {
       isDevelopment,
       onMcpStatus: emitMcpStatus,
       onCheckInsChanged: emitCheckInsChanged,
+      onStartupTasksChanged: emitStartupTasksChanged,
     })
   } catch (error) {
     // Fail closed (§3): không mở app khi secure storage hoặc DB không dùng được. Người dùng
@@ -97,7 +98,12 @@ function start(): void {
   })
   tray.start()
 
-  openWindow(activeServices)
+  const window = openWindow(activeServices)
+  // Công việc tự động chạy SAU khi cửa sổ đã hiện: mở app không bao giờ phải chờ mạng hay model
+  // (openspec `add-startup-tasks`). Một lần mỗi lần khởi động; `runDueTasks` tự lọc theo ngày.
+  window.once('ready-to-show', () => {
+    void activeServices.startupTasks.runDueTasks()
+  })
   activeServices.checkIns.start()
   scheduleRetention(activeServices)
   scheduleUpdateCheck(activeServices)
@@ -263,6 +269,13 @@ function emitMcpStatus(event: McpStatusEvent): void {
  * Hai consumer, cùng một event: Hôm nay cập nhật như trước, và notifier quyết định có gửi thông
  * báo OS hay không. Service vẫn không biết Notification API tồn tại.
  */
+function emitStartupTasksChanged(): void {
+  if (mainWindow === null || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send(NEXA_EVENTS.startupTasksChanged, {
+    changedAt: new Date().toISOString(),
+  })
+}
+
 function emitCheckInsChanged(changedAt: string): void {
   if (mainWindow !== null && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(NEXA_EVENTS.checkInsChanged, { changedAt })

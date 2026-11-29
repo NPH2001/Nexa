@@ -42,6 +42,7 @@
       "@nexa/ba-kit": ["packages/ba-kit/src/index.ts"],
       "@nexa/ba-kit/landscape": ["packages/ba-kit/src/landscape/index.ts"],
       "@nexa/daily-briefing": ["packages/daily-briefing/src/index.ts"],
+      "@nexa/startup-tasks": ["packages/startup-tasks/src/index.ts"],
       "@nexa/observability": ["packages/observability/src/index.ts"],
       "@nexa/ui-components": ["packages/ui-components/src/index.ts"]
     }

@@ -22,10 +22,10 @@ const conn = (over: Partial<Connection>): Connection => ({
 })
 
 describe('nhóm cài đặt', () => {
-  it('đủ 14 mục, mỗi mục thuộc đúng một nhóm, gom trong 4 nhóm', () => {
+  it('đủ 15 mục, mỗi mục thuộc đúng một nhóm, gom trong 4 nhóm', () => {
     expect(SETTINGS_GROUPS).toHaveLength(4)
-    expect(SETTINGS_TAB_ORDER).toHaveLength(14)
-    expect(new Set(SETTINGS_TAB_ORDER).size).toBe(14)
+    expect(SETTINGS_TAB_ORDER).toHaveLength(15)
+    expect(new Set(SETTINGS_TAB_ORDER).size).toBe(15)
     expect(groupOfTab('jira').label).toBe('Công cụ làm việc')
     expect(groupOfTab('sdp').label).toBe('Công cụ làm việc')
   })

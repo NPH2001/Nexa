@@ -2304,3 +2304,105 @@ test.describe('E2E — nối Hôm nay, cam kết và hồ sơ (openspec connect-
     }
   })
 })
+
+/** Khởi chạy mock feed RSS và đọc cổng nó tự chọn. */
+function startMockFeed(): Promise<{ proc: ChildProcessWithoutNullStreams; port: number }> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, [join(ROOT, 'tests/fixtures/mock-feed-server.mjs')], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
+    const timer = setTimeout(() => reject(new Error('mock feed không khởi động')), 10_000)
+    proc.stdout.setEncoding('utf8')
+    proc.stdout.on('data', (chunk: string) => {
+      const match = /LISTENING (\d+)/.exec(chunk)
+      if (match?.[1] !== undefined) {
+        clearTimeout(timer)
+        resolve({ proc, port: Number(match[1]) })
+      }
+    })
+    proc.on('error', reject)
+  })
+}
+
+async function feedCounts(port: number): Promise<Record<string, number>> {
+  const response = await fetch(`http://127.0.0.1:${String(port)}/counts`)
+  return (await response.json()) as Record<string, number>
+}
+
+test.describe('E2E — công việc tự động (openspec add-startup-tasks)', () => {
+  test('chạy ở lần mở app đầu trong ngày, mở lại thì dùng kết quả đã lưu, Hỏi tiếp mở hội thoại', async () => {
+    const feed = await startMockFeed()
+    const first = await launch()
+    const relaunch = () =>
+      electron.launch({
+        args: [DESKTOP, `--user-data-dir=${first.userDataDir}`, '--no-sandbox'],
+        env: harnessEnvironment(),
+      })
+    try {
+      await configureLiteLlm(first)
+
+      // Bật tính năng và tạo công việc. Lần mở app này cờ còn tắt, nên chưa có gì chạy.
+      await first.page.getByRole('tab', { name: 'Công việc tự động' }).click()
+      const toggle = first.page.getByLabel('Bật công việc tự động')
+      await toggle.click()
+      await expect(toggle).toBeChecked()
+      await first.page.getByPlaceholder('Ví dụ: Tin AI nổi bật hôm qua').fill('Tin AI hôm qua')
+      await first.page
+        .getByPlaceholder(/example\.com\/feed/)
+        .fill(
+          `http://127.0.0.1:${String(feed.port)}/ai.xml\nhttp://127.0.0.1:${String(feed.port)}/broken`,
+        )
+      await first.page.getByRole('button', { name: 'Tạo công việc' }).click()
+      await expect(first.page.getByText('Đã tạo công việc.')).toBeVisible()
+      expect(await feedCounts(feed.port)).toEqual({})
+      await first.app.close()
+
+      // Mở lại: công việc chạy sau khi cửa sổ hiện, thẻ Hôm nay có kết quả do code chọn.
+      const second = await relaunch()
+      try {
+        const page = await second.firstWindow()
+        const card = page.getByRole('region', { name: 'Tin AI hôm qua' })
+        await expect(card.getByRole('heading', { name: 'Tin nổi bật' })).toBeVisible({
+          timeout: 30_000,
+        })
+        await expect(card.getByText('Tóm tắt tin AI từ mock (news.example)')).toBeVisible()
+        await expect(
+          card.getByText(/Không tải được 127\.0\.0\.1: máy chủ trả lỗi \(503\)/),
+        ).toBeVisible()
+        await card.getByText('1 bài đã tổng hợp').click()
+        await expect(card.getByRole('link', { name: 'Bài AI hôm qua' })).toBeVisible()
+        await expect(card.getByText('Bài AI hôm nay')).toHaveCount(0)
+        expect(await feedCounts(feed.port)).toEqual({ '/ai.xml': 1, '/broken': 1 })
+
+        // Hỏi tiếp: hội thoại mới có sẵn tóm tắt và danh sách bài.
+        await card.getByRole('button', { name: 'Hỏi tiếp' }).click()
+        await expect(
+          page.locator('.message-assistant').getByText(/Tóm tắt tin AI từ mock/),
+        ).toBeVisible({
+          timeout: 15_000,
+        })
+        await expect(
+          page.locator('.message-assistant').getByRole('link', { name: 'Bài AI hôm qua' }),
+        ).toBeVisible()
+      } finally {
+        await second.close()
+      }
+
+      // Mở lần ba cùng ngày: không tải feed lại, thẻ vẫn hiện kết quả đã lưu.
+      const third = await relaunch()
+      try {
+        const page = await third.firstWindow()
+        const card = page.getByRole('region', { name: 'Tin AI hôm qua' })
+        await expect(card.getByText('Tóm tắt tin AI từ mock (news.example)')).toBeVisible({
+          timeout: 20_000,
+        })
+        expect(await feedCounts(feed.port)).toEqual({ '/ai.xml': 1, '/broken': 1 })
+      } finally {
+        await third.close()
+      }
+    } finally {
+      await first.close()
+      feed.proc.kill('SIGTERM')
+    }
+  })
+})

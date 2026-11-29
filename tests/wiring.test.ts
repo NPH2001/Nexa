@@ -151,6 +151,9 @@ describe('feature flag', () => {
         // không gate tool Atlassian nào. Tool BA nằm ở registry cục bộ trong main, không có
         // `requiredFeature` vì chúng không thuộc `ToolDefinition` (openspec `add-ba-workbench`).
         'baWorkbench',
+        // Gate bề mặt Công việc tự động (IPC `startupTask:*`, lượt chạy lúc mở app). Model ở đó
+        // không nhận tool nào (openspec `add-startup-tasks`).
+        'startupTasks',
         // Điều khiển việc gửi BAO NHIÊU tool cho model, không điều khiển tool nào cụ thể
         // (ADR 0009). Nó gate preset, và preset là hợp của các cờ khác trong danh sách này —
         // nên nó không bao giờ xuất hiện trong `requiredFeature` của một tool.
