@@ -1208,3 +1208,160 @@ export type StartupTaskSaveResult =
         readonly reason: 'invalid_url' | 'domain_not_allowed'
       }[]
     }
+
+// ── Tự học (openspec `add-learning-space`) ──────────────────────────────
+
+/**
+ * Giới hạn của không gian Tự học. Một chỗ duy nhất, dùng chung cho schema IPC, repository, schema
+ * đầu ra model và form ở renderer.
+ */
+export const LEARNING_LIMITS = {
+  pathsPerProfile: 20,
+  sourcesPerPath: 5,
+  sourceChars: 60_000,
+  lessonsPerPath: 12,
+  cardsPerLesson: 5,
+  titleMax: 100,
+  goalMax: 1_000,
+  sourceLabelMax: 200,
+  topicMax: 500,
+  lessonTitleMax: 200,
+  lessonBodyMax: 4_000,
+  keyPointsMax: 8,
+  keyPointMax: 300,
+  cardTextMax: 1_000,
+} as const
+
+/**
+ * - `document`: file người dùng chọn hoặc văn bản dán vào.
+ * - `wiki_page`: trang Confluence/XWiki, đọc bằng tool đọc với tham số do main dựng.
+ * - `ba_knowledge`: tri thức nghiệp vụ đã `confirmed`.
+ * - `topic`: chỉ một chủ đề — model tự soạn, bài không có nguồn đối chiếu.
+ */
+export const LEARNING_SOURCE_KINDS = ['document', 'wiki_page', 'ba_knowledge', 'topic'] as const
+export type LearningSourceKind = (typeof LEARNING_SOURCE_KINDS)[number]
+
+/** Một chiều như `conversations.data_scope`: đã `internal_only` thì không hạ lại. */
+export const LEARNING_DATA_SCOPES = ['standard', 'internal_only'] as const
+export type LearningDataScope = (typeof LEARNING_DATA_SCOPES)[number]
+
+/** Người dùng tự chấm sau khi lật đáp án. Model không chấm. */
+export const LEARNING_GRADES = ['again', 'hard', 'good', 'easy'] as const
+export type LearningGrade = (typeof LEARNING_GRADES)[number]
+
+/** Nguồn nhìn từ renderer: chỉ nhãn và số đo — nội dung nguồn không rời main. */
+export interface LearningSourceView {
+  readonly id: string
+  readonly kind: LearningSourceKind
+  readonly label: string
+  readonly charCount: number
+  /** Nguồn bị cắt ở `LEARNING_LIMITS.sourceChars`. */
+  readonly truncated: boolean
+  /**
+   * `false` khi là tài liệu mà text không được lưu (`storeExtractedText` tắt) và phiên này không
+   * còn giữ nó: muốn soạn lại phải chọn lại file.
+   */
+  readonly available: boolean
+  readonly createdAt: string
+}
+
+/** Lý do một nguồn không được thêm — nguồn không đọc được thì không lưu thành nguồn rỗng. */
+export const LEARNING_SOURCE_REJECTIONS = [
+  'empty',
+  'wiki_unrecognized',
+  'wiki_host_not_configured',
+  'wiki_unreadable',
+  'ba_not_confirmed',
+] as const
+export type LearningSourceRejection = (typeof LEARNING_SOURCE_REJECTIONS)[number]
+
+export type LearningAddSourceResult =
+  | { readonly ok: true; readonly source: LearningSourceView }
+  | { readonly ok: false; readonly reason: LearningSourceRejection }
+
+export interface LearningLesson {
+  readonly id: string
+  readonly position: number
+  readonly title: string
+  readonly body: string
+  readonly keyPoints: readonly string[]
+  readonly sourceIds: readonly string[]
+  /** Không trích nguồn nào ⇒ "Model soạn — chưa đối chiếu nguồn". */
+  readonly unverified: boolean
+  readonly completedAt: string | null
+}
+
+/** Trạng thái lịch ôn của một thẻ — đầu vào và đầu ra của hàm thuần `scheduleReview`. */
+export interface LearningCardSchedule {
+  readonly intervalDays: number
+  readonly ease: number
+  readonly reps: number
+  readonly lapses: number
+  readonly dueAt: string
+  readonly lastReviewedAt: string | null
+}
+
+export interface LearningCard extends LearningCardSchedule {
+  readonly id: string
+  readonly pathId: string
+  readonly lessonId: string
+  readonly question: string
+  readonly answer: string
+  readonly suspended: boolean
+}
+
+export interface LearningProgress {
+  readonly lessonsDone: number
+  readonly lessonsTotal: number
+  readonly cardsDue: number
+  /** Thẻ có khoảng ôn từ 21 ngày. */
+  readonly cardsMastered: number
+  readonly cardsTotal: number
+}
+
+export interface LearningPathSummary {
+  readonly id: string
+  readonly title: string
+  readonly goal: string
+  readonly dataScope: LearningDataScope
+  readonly archived: boolean
+  readonly progress: LearningProgress
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
+export interface LearningPathDetail extends LearningPathSummary {
+  readonly sources: readonly LearningSourceView[]
+  readonly lessons: readonly LearningLesson[]
+  readonly cards: readonly LearningCard[]
+}
+
+/** Bài trong bản nháp — chưa có id, chưa được lưu. */
+export interface LearningDraftLesson {
+  readonly title: string
+  readonly body: string
+  readonly keyPoints: readonly string[]
+  readonly sourceIds: readonly string[]
+  readonly unverified: boolean
+}
+
+export interface LearningDraftCard {
+  /** Chỉ số bài trong `lessons` của cùng bản nháp. */
+  readonly lessonIndex: number
+  readonly question: string
+  readonly answer: string
+}
+
+/** Kết quả soạn bài: CHƯA ghi gì vào DB. Người dùng sửa/bỏ rồi gửi lại qua `learning:saveDraft`. */
+export interface LearningDraft {
+  readonly lessons: readonly LearningDraftLesson[]
+  readonly cards: readonly LearningDraftCard[]
+  /** Nhãn các nguồn bị cắt trước khi gửi model — nói ra, không cắt im lặng. */
+  readonly truncatedSources: readonly string[]
+}
+
+/** Thẻ đến hạn kèm tên lộ trình, cho phiên ôn gộp nhiều lộ trình. */
+export interface LearningDueCard {
+  readonly card: LearningCard
+  readonly pathTitle: string
+}

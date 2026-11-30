@@ -163,6 +163,17 @@ export const featureFlagsSchema = z.object({
    * TẮT ⇒ không tải feed, không gọi model, IPC `startupTasks:*` từ chối, UI ẩn.
    */
   startupTasks: z.boolean().default(false),
+  /**
+   * Không gian Tự học: lộ trình học từ nguồn người dùng chọn, thẻ ôn và lịch ôn giãn cách
+   * (openspec `add-learning-space`).
+   *
+   * Mặc định TẮT: bề mặt sản phẩm mới, và là đường mới đưa tài liệu/wiki tới model. Nằm trong
+   * `features` để IT khoá được qua `forcedFeatures`.
+   *
+   * TẮT ⇒ không có đích Tự học, không có dòng ôn tập trên Hôm nay, không gọi model, IPC
+   * `learning:*` từ chối.
+   */
+  learningSpace: z.boolean().default(false),
 })
 export type FeatureFlags = z.infer<typeof featureFlagsSchema>
 

@@ -1,4 +1,11 @@
 import type {
+  LearningAddSourceResult,
+  LearningCard,
+  LearningDraft,
+  LearningDueCard,
+  LearningGrade,
+  LearningPathDetail,
+  LearningPathSummary,
   Agent,
   ChatErrorEvent,
   ActivityEvent,
@@ -117,6 +124,19 @@ export type AgentPayload = Pick<
   Agent,
   'name' | 'icon' | 'instructions' | 'toolCeiling' | 'localGroups' | 'modelId' | 'modelProvider'
 >
+
+export type LearningSourcePayload =
+  | { pathId: string; kind: 'document'; fileToken: string }
+  | { pathId: string; kind: 'document'; text: string; label: string }
+  | { pathId: string; kind: 'wiki_page'; reference: string }
+  | { pathId: string; kind: 'ba_knowledge'; knowledgeId: string }
+  | { pathId: string; kind: 'topic'; topic: string }
+
+export interface LearningSaveDraftPayload {
+  pathId: string
+  lessons: { title: string; body: string; keyPoints: string[]; sourceIds: string[] }[]
+  cards: { lessonIndex: number; question: string; answer: string }[]
+}
 
 export const api = {
   connections: {
@@ -403,6 +423,38 @@ export const api = {
       call<StartupTaskView>('startupTask:setEnabled', { id, enabled }),
     runNow: (id: string) => call<StartupTaskView>('startupTask:runNow', { id }),
     followUp: (id: string) => call<{ conversationId: string }>('startupTask:followUp', { id }),
+  },
+
+  /** Mọi channel bị main từ chối khi cờ `features.learningSpace` tắt — renderer ẩn UI theo cờ. */
+  learning: {
+    list: (includeArchived = false) =>
+      call<LearningPathSummary[]>('learning:list', { includeArchived }),
+    get: (id: string) => call<LearningPathDetail>('learning:get', { id }),
+    create: (title: string, goal: string) =>
+      call<LearningPathDetail>('learning:create', { title, goal }),
+    update: (id: string, patch: { title?: string; goal?: string }) =>
+      call<LearningPathDetail>('learning:update', { id, ...patch }),
+    setArchived: (id: string, archived: boolean) =>
+      call<LearningPathDetail>('learning:setArchived', { id, archived }),
+    delete: (id: string) => call<{ ok: true }>('learning:delete', { id }),
+    addSource: (input: LearningSourcePayload) =>
+      call<LearningAddSourceResult>('learning:addSource', input),
+    removeSource: (pathId: string, sourceId: string) =>
+      call<LearningPathDetail>('learning:removeSource', { pathId, sourceId }),
+    generate: (id: string) => call<LearningDraft>('learning:generate', { id }),
+    saveDraft: (input: LearningSaveDraftPayload) =>
+      call<LearningPathDetail>('learning:saveDraft', input),
+    completeLesson: (lessonId: string, completed: boolean) =>
+      call<LearningPathDetail>('learning:completeLesson', { lessonId, completed }),
+    review: (cardId: string, grade: LearningGrade) =>
+      call<LearningCard>('learning:review', { cardId, grade }),
+    updateCard: (
+      cardId: string,
+      patch: { question?: string; answer?: string; suspended?: boolean },
+    ) => call<LearningCard>('learning:updateCard', { cardId, ...patch }),
+    dueCards: (pathId?: string) =>
+      call<LearningDueCard[]>('learning:dueCards', pathId === undefined ? {} : { pathId }),
+    dueCount: () => call<{ count: number }>('learning:dueCount'),
   },
 
   checkIns: {

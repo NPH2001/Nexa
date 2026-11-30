@@ -16,6 +16,7 @@ import { Sidebar } from './components/Sidebar.js'
 import { ChatView } from './components/ChatView.js'
 import { TodayView } from './components/TodayView.js'
 import { AgentsView } from './components/AgentsView.js'
+import { LearningView } from './components/LearningView.js'
 import { GoalPanel } from './components/GoalPanel.js'
 import { ActivityTimelineView } from './components/ActivityTimelineView.js'
 import { BaWorkbenchView } from './components/BaWorkbenchView.js'
@@ -37,7 +38,8 @@ import { useTheme } from './use-theme.js'
 import { useGlobalShortcuts } from './use-global-shortcuts.js'
 import { SIDEBAR_SEARCH_ID } from './components/Sidebar.js'
 
-export type View = 'today' | 'goals' | 'activity' | 'ba' | 'agents' | 'chat' | 'settings'
+export type View =
+  'today' | 'goals' | 'activity' | 'ba' | 'learning' | 'agents' | 'chat' | 'settings'
 
 const TITLE_LIMIT = 60
 
@@ -87,6 +89,8 @@ export function App(): React.JSX.Element {
   const completedChatRequests = useRef(new Set<string>())
 
   /** Điều hướng thường (sidebar, phím tắt, thông báo) bỏ mọi ngữ cảnh "mở từ Hôm nay". */
+  /** Hôm nay mở thẳng phiên ôn: cờ một lần, `LearningView` tự hạ sau khi đã vào phiên. */
+  const [learningReview, setLearningReview] = useState(false)
   const changeView = useCallback((next: View) => {
     setFocus(null)
     setTodayReturn(null)
@@ -564,6 +568,7 @@ export function App(): React.JSX.Element {
       <Sidebar
         view={view}
         baEnabled={settings?.features.baWorkbench === true}
+        learningEnabled={settings?.features.learningSpace === true}
         conversations={conversations}
         activeId={activeId}
         mcpStatus={mcpStatus}
@@ -618,6 +623,11 @@ export function App(): React.JSX.Element {
             conversations={conversations}
             baEnabled={settings?.features.baWorkbench === true}
             startupTasksEnabled={settings?.features.startupTasks === true}
+            learningEnabled={settings?.features.learningSpace === true}
+            onOpenReview={() => {
+              changeView('learning')
+              setLearningReview(true)
+            }}
             restoreScrollTop={todayRestore}
             onOpenConversation={(id) => void selectConversation(id)}
             onOpenNewConversation={(id) => {
@@ -664,6 +674,14 @@ export function App(): React.JSX.Element {
               setSettingsInitialTab('data')
               setView('settings')
             }}
+            onError={reportError}
+            onToast={pushToast}
+          />
+        ) : view === 'learning' && settings?.features.learningSpace === true ? (
+          <LearningView
+            baEnabled={settings.features.baWorkbench}
+            startInReview={learningReview}
+            onReviewStarted={() => setLearningReview(false)}
             onError={reportError}
             onToast={pushToast}
           />

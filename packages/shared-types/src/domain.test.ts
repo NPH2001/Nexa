@@ -81,3 +81,9 @@ describe('cờ công việc tự động', () => {
     expect(DEFAULT_APP_SETTINGS.features.startupTasks).toBe(false)
   })
 })
+
+describe('cờ Tự học', () => {
+  it('mặc định tắt', () => {
+    expect(DEFAULT_APP_SETTINGS.features.learningSpace).toBe(false)
+  })
+})

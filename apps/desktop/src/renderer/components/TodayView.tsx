@@ -11,6 +11,7 @@ import { api, events } from '../bridge.js'
 import { getCommitmentAttention, sortCommitmentsForToday } from './commitment-ui.js'
 import { InlineError, LoadingSkeleton } from './StateBlocks.js'
 import { CheckInItem, type SnoozeMinutes } from './CheckInItem.js'
+import { LearningReviewLine } from './LearningReviewLine.js'
 import { StartupTaskCards } from './StartupTaskCards.js'
 import { checkInPlacement, formatRelativeDate, greetingForHour } from './today-ui.js'
 import {
@@ -54,6 +55,9 @@ export function TodayView(props: {
   baEnabled: boolean
   /** Cờ `features.startupTasks`: tắt thì không có thẻ công việc tự động. */
   startupTasksEnabled: boolean
+  /** Cờ `features.learningSpace`: tắt thì không có dòng ôn tập. */
+  learningEnabled: boolean
+  onOpenReview: () => void
   /** Vị trí cuộn cần phục hồi khi quay lại từ hồ sơ/cam kết. */
   restoreScrollTop: number | null
   onOpenConversation: (id: string) => void
@@ -528,6 +532,8 @@ export function TodayView(props: {
       {props.startupTasksEnabled && (
         <StartupTaskCards onOpenNewConversation={props.onOpenNewConversation} onError={onError} />
       )}
+
+      {props.learningEnabled && <LearningReviewLine onOpenReview={props.onOpenReview} />}
 
       <div className="today-grid">
         {recentConversations.length > 0 && (

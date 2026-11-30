@@ -79,6 +79,18 @@ function textStream(text, finishReason = 'stop') {
  * Cố ý có một mã lỗi được nhắc trong luồng ngoại lệ (E404) mà KHÔNG khai báo — để E2E khẳng định
  * trang mã lỗi bắt được thiếu sót, chứ không chỉ liệt kê được thứ đã có.
  */
+const LEARNING_JSON = JSON.stringify({
+  lessons: [
+    {
+      title: 'Sự kiện và người tiêu thụ',
+      body: 'Một sự kiện mô tả điều đã xảy ra; người tiêu thụ tự quyết định phản ứng.',
+      keyPoints: ['Sự kiện là quá khứ'],
+      sourceRefs: [],
+    },
+  ],
+  cards: [{ lessonIndex: 0, question: 'Sự kiện mô tả điều gì?', answer: 'Điều đã xảy ra.' }],
+})
+
 const BA_EXTRACTION_JSON = JSON.stringify({
   items: [
     {
@@ -160,9 +172,24 @@ const server = createServer((req, res) => {
         // Job trích xuất BA gọi non-stream và đòi JSON đúng schema `ba-kit`. Nhận ra nó bằng
         // system prompt, vì đây là đường duy nhất trong app gửi request non-stream có prompt đó.
         const systemPrompt = (body?.messages ?? []).find((m) => m.role === 'system')?.content ?? ''
+        // Soạn lộ trình Tự học (openspec `add-learning-space`): một bài, một thẻ, không trích
+        // nguồn — đúng trường hợp lộ trình chỉ có chủ đề.
+        if (systemPrompt.includes('Bạn soạn lộ trình tự học')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(
+            JSON.stringify({
+              choices: [{ finish_reason: 'stop', message: { content: LEARNING_JSON } }],
+            }),
+          )
+          return
+        }
         if (systemPrompt.includes('bộ trích xuất tài liệu nghiệp vụ')) {
           res.writeHead(200, { 'Content-Type': 'application/json' })
-          res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: BA_EXTRACTION_JSON } }] }))
+          res.end(
+            JSON.stringify({
+              choices: [{ finish_reason: 'stop', message: { content: BA_EXTRACTION_JSON } }],
+            }),
+          )
           return
         }
         // Bước gợi ý câu chữ của review. Output CỐ Ý kèm những khoá mà model không được phép
@@ -176,7 +203,8 @@ const server = createServer((req, res) => {
                   finish_reason: 'stop',
                   message: {
                     content: JSON.stringify({
-                      goi_y: 'Use case này chỉ có một đường duyệt duy nhất theo quy trình hiện hành.',
+                      goi_y:
+                        'Use case này chỉ có một đường duyệt duy nhất theo quy trình hiện hành.',
                       bo_qua: true,
                       severity: 'info',
                       findings: [],

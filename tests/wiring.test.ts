@@ -161,6 +161,10 @@ describe('feature flag', () => {
         // Gate bề mặt Công việc tự động (IPC `startupTask:*`, lượt chạy lúc mở app). Model ở đó
         // không nhận tool nào (openspec `add-startup-tasks`).
         'startupTasks',
+        // Gate bề mặt Tự học (đích Tự học, IPC `learning:*`, dòng ôn tập trên Hôm nay). Soạn bài là
+        // job gọi model một lần không có tool; wiki được main đọc bằng tool đọc có sẵn, vẫn chịu
+        // cờ đọc Confluence/XWiki của chính tool đó (openspec `add-learning-space`).
+        'learningSpace',
         // Điều khiển việc gửi BAO NHIÊU tool cho model, không điều khiển tool nào cụ thể
         // (ADR 0009). Nó gate preset, và preset là hợp của các cờ khác trong danh sách này —
         // nên nó không bao giờ xuất hiện trong `requiredFeature` của một tool.

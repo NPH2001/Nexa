@@ -23,6 +23,7 @@ const WORKSPACE_PACKAGES = [
   'connection-config',
   'daily-briefing',
   'startup-tasks',
+  'learning',
   'document-checklist',
   'document-processor',
   'agent-runtime',

@@ -4,6 +4,8 @@ import {
   ACTIVITY_ACTORS,
   AGENT_ICONS,
   AGENT_INSTRUCTIONS_MAX,
+  LEARNING_GRADES,
+  LEARNING_LIMITS,
   AGENT_NAME_MAX,
   STARTUP_TASK_FEED_URL_MAX,
   STARTUP_TASK_FEEDS_MAX,
@@ -654,6 +656,151 @@ export const startupTaskSetEnabledSchema = z.object({
   enabled: z.boolean(),
 })
 
+// ── Tự học (openspec `add-learning-space`) ──────────────────────────────
+
+const learningIdSchema = z.string().uuid()
+const learningTitleSchema = z.string().trim().min(1).max(LEARNING_LIMITS.titleMax)
+const learningGoalSchema = z.string().trim().max(LEARNING_LIMITS.goalMax)
+const learningCardTextSchema = z.string().trim().min(1).max(LEARNING_LIMITS.cardTextMax)
+
+export const learningListSchema = z.object({ includeArchived: z.boolean().default(false) })
+export const learningRefSchema = z.object({ id: learningIdSchema })
+
+export const learningCreateSchema = z
+  .object({ title: learningTitleSchema, goal: learningGoalSchema.default('') })
+  .strict()
+
+export const learningUpdateSchema = z
+  .object({
+    id: learningIdSchema,
+    title: learningTitleSchema.optional(),
+    goal: learningGoalSchema.optional(),
+  })
+  .strict()
+
+export const learningSetArchivedSchema = z.object({ id: learningIdSchema, archived: z.boolean() })
+
+/**
+ * Nguồn học. Renderer KHÔNG gửi nội dung wiki hay tri thức BA: nó gửi một tham chiếu, main tự đọc.
+ * Với wiki, `reference` là URL hoặc id trang người dùng dán; main tự tách tham số cho tool đọc.
+ */
+export const learningAddSourceSchema = z
+  .discriminatedUnion('kind', [
+    z
+      .object({
+        pathId: learningIdSchema,
+        kind: z.literal('document'),
+        label: z.string().trim().min(1).max(LEARNING_LIMITS.sourceLabelMax).optional(),
+        fileToken: z.string().uuid().optional(),
+        text: z
+          .string()
+          .max(LEARNING_LIMITS.sourceChars * 2)
+          .optional(),
+      })
+      .strict(),
+    z
+      .object({
+        pathId: learningIdSchema,
+        kind: z.literal('wiki_page'),
+        reference: z.string().trim().min(1).max(2_000),
+      })
+      .strict(),
+    z
+      .object({
+        pathId: learningIdSchema,
+        kind: z.literal('ba_knowledge'),
+        knowledgeId: z.string().uuid(),
+      })
+      .strict(),
+    z
+      .object({
+        pathId: learningIdSchema,
+        kind: z.literal('topic'),
+        topic: z.string().trim().min(1).max(LEARNING_LIMITS.topicMax),
+      })
+      .strict(),
+  ])
+  .superRefine((value, ctx) => {
+    if (value.kind !== 'document') return
+    const provided = [value.text, value.fileToken].filter((field) => field !== undefined).length
+    if (provided !== 1) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Provide exactly one of text or fileToken.',
+      })
+    }
+    if (value.text !== undefined && value.label === undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['label'],
+        message: 'Pasted text needs a label.',
+      })
+    }
+  })
+
+export const learningRemoveSourceSchema = z.object({
+  pathId: learningIdSchema,
+  sourceId: learningIdSchema,
+})
+
+/** Bản nháp người dùng đã duyệt. Cùng giới hạn với đầu ra model, kiểm lại ở main. */
+export const learningSaveDraftSchema = z
+  .object({
+    pathId: learningIdSchema,
+    lessons: z
+      .array(
+        z
+          .object({
+            title: z.string().trim().min(1).max(LEARNING_LIMITS.lessonTitleMax),
+            body: z.string().trim().min(1).max(LEARNING_LIMITS.lessonBodyMax),
+            keyPoints: z
+              .array(z.string().trim().min(1).max(LEARNING_LIMITS.keyPointMax))
+              .max(LEARNING_LIMITS.keyPointsMax),
+            sourceIds: z.array(learningIdSchema).max(LEARNING_LIMITS.sourcesPerPath),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(LEARNING_LIMITS.lessonsPerPath),
+    cards: z
+      .array(
+        z
+          .object({
+            lessonIndex: z
+              .number()
+              .int()
+              .min(0)
+              .max(LEARNING_LIMITS.lessonsPerPath - 1),
+            question: learningCardTextSchema,
+            answer: learningCardTextSchema,
+          })
+          .strict(),
+      )
+      .max(LEARNING_LIMITS.lessonsPerPath * LEARNING_LIMITS.cardsPerLesson),
+  })
+  .strict()
+
+export const learningCompleteLessonSchema = z.object({
+  lessonId: learningIdSchema,
+  completed: z.boolean(),
+})
+
+export const learningReviewSchema = z.object({
+  cardId: learningIdSchema,
+  grade: z.enum(LEARNING_GRADES),
+})
+
+export const learningUpdateCardSchema = z
+  .object({
+    cardId: learningIdSchema,
+    question: learningCardTextSchema.optional(),
+    answer: learningCardTextSchema.optional(),
+    suspended: z.boolean().optional(),
+  })
+  .strict()
+
+export const learningDueCardsSchema = z.object({ pathId: learningIdSchema.optional() })
+
 /**
  * Bảng tra cứu channel → schema. Main process đăng ký handler dựa vào đúng bảng này,
  * nên không thể lỡ quên validate một channel.
@@ -757,6 +904,22 @@ export const IPC_SCHEMAS = {
   'startupTask:setEnabled': startupTaskSetEnabledSchema,
   'startupTask:runNow': startupTaskRefSchema,
   'startupTask:followUp': startupTaskRefSchema,
+
+  'learning:list': learningListSchema,
+  'learning:get': learningRefSchema,
+  'learning:create': learningCreateSchema,
+  'learning:update': learningUpdateSchema,
+  'learning:setArchived': learningSetArchivedSchema,
+  'learning:delete': learningRefSchema,
+  'learning:addSource': learningAddSourceSchema,
+  'learning:removeSource': learningRemoveSourceSchema,
+  'learning:generate': learningRefSchema,
+  'learning:saveDraft': learningSaveDraftSchema,
+  'learning:completeLesson': learningCompleteLessonSchema,
+  'learning:review': learningReviewSchema,
+  'learning:updateCard': learningUpdateCardSchema,
+  'learning:dueCards': learningDueCardsSchema,
+  'learning:dueCount': emptySchema,
 
   'chat:send': chatSendSchema,
   'chat:cancel': chatCancelSchema,

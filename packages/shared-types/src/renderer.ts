@@ -8,6 +8,7 @@ export { PROVIDER_LABELS, isExternalProvider, isProviderAllowedByPolicy } from '
 export { RETENTION_CHOICES, THEME_CHOICES } from './ui-constants.js'
 export {
   AGENT_ICONS,
+  LEARNING_LIMITS,
   STARTUP_TASK_FEEDS_MAX,
   STARTUP_TASK_INSTRUCTIONS_MAX,
   STARTUP_TASK_NAME_MAX,
@@ -133,6 +134,21 @@ export type {
   StartupTaskRunStatus,
   StartupTaskSaveResult,
   StartupTaskView,
+  LearningCard,
+  LearningDataScope,
+  LearningDraft,
+  LearningDraftCard,
+  LearningDraftLesson,
+  LearningDueCard,
+  LearningGrade,
+  LearningLesson,
+  LearningPathDetail,
+  LearningPathSummary,
+  LearningProgress,
+  LearningSourceKind,
+  LearningSourceView,
+  LearningAddSourceResult,
+  LearningSourceRejection,
 } from './domain.js'
 export type { ToolPreset } from './tools.js'
 export type { ChatModelProvider, LlmProvider } from './provider.js'

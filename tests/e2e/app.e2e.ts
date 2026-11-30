@@ -2406,3 +2406,82 @@ test.describe('E2E — công việc tự động (openspec add-startup-tasks)', 
     }
   })
 })
+
+test.describe('E2E — không gian Tự học (add-learning-space)', () => {
+  test('cờ tắt: không có đích Tự học và IPC learning:* bị từ chối', async () => {
+    const h = await launch()
+    try {
+      await expect(h.page.getByRole('button', { name: 'Tự học' })).toHaveCount(0)
+      const result = await h.page.evaluate(async () => {
+        const api = (
+          window as unknown as { nexa: { invoke: (c: string, p?: unknown) => Promise<unknown> } }
+        ).nexa
+        return api.invoke('learning:list', {})
+      })
+      expect(JSON.stringify(result)).toContain('VALIDATION_FAILED')
+    } finally {
+      await h.close()
+    }
+  })
+
+  /** `NEXA_CAPTURE_VISUALS=<dir>` chụp từng màn hình Tự học để rà giao diện bằng mắt. */
+  const snap = async (h: Harness, name: string): Promise<void> => {
+    const dir = process.env['NEXA_CAPTURE_VISUALS']
+    if (dir === undefined || dir === '') return
+    mkdirSync(dir, { recursive: true })
+    await h.page.screenshot({ path: join(dir, `learning-${name}.png`), fullPage: true })
+  }
+
+  test('tạo lộ trình từ chủ đề, duyệt bản nháp, lưu, thấy dòng trên Hôm nay và ôn một thẻ', async () => {
+    const h = await launch()
+    try {
+      await configureLiteLlm(h)
+      await h.page.getByRole('tab', { name: 'Dữ liệu & quyền riêng tư' }).click()
+      const toggle = h.page.getByLabel('Bật không gian Tự học')
+      await toggle.click()
+      await expect(toggle).toBeChecked()
+      await h.page.getByRole('button', { name: 'Quay lại hội thoại' }).click()
+
+      await h.page.getByRole('button', { name: 'Tự học' }).click()
+      await h.page.getByLabel('Tên lộ trình').fill('Kiến trúc event-driven')
+      await h.page.getByRole('button', { name: 'Tạo và thêm nguồn' }).click()
+
+      await h.page.getByLabel('Chủ đề muốn học').fill('Kiến trúc event-driven')
+      await h.page.getByRole('button', { name: 'Thêm nguồn' }).click()
+      await expect(h.page.getByLabel('Danh sách nguồn')).toContainText('Kiến trúc event-driven')
+
+      await snap(h, 'path-sources')
+      await h.page.getByRole('button', { name: 'Soạn lộ trình' }).click()
+      await expect(h.page.getByText('Bản nháp — chưa lưu')).toBeVisible({ timeout: 20_000 })
+      await expect(h.page.getByText('Model soạn — chưa đối chiếu nguồn')).toBeVisible()
+      await snap(h, 'draft')
+      await h.page.getByRole('button', { name: 'Lưu lộ trình' }).click()
+
+      await expect(h.page.getByRole('heading', { name: 'Bài học' })).toBeVisible()
+      await expect(h.page.getByText('Sự kiện và người tiêu thụ')).toBeVisible()
+      await snap(h, 'path-lessons')
+      await h.page.getByRole('button', { name: 'Tất cả lộ trình' }).click()
+      await snap(h, 'list')
+
+      await h.page.getByRole('button', { name: 'Hôm nay' }).click()
+      const line = h.page.getByLabel('Ôn tập hôm nay')
+      await expect(line).toContainText('Ôn tập hôm nay: 1 thẻ')
+      // Dòng nhắc chỉ có số đếm — không lộ nội dung thẻ ra Hôm nay.
+      await expect(line).not.toContainText('Sự kiện mô tả')
+      await snap(h, 'today')
+      await line.getByRole('button', { name: 'Bắt đầu ôn' }).click()
+
+      await expect(h.page.getByText('Sự kiện mô tả điều gì?')).toBeVisible()
+      await h.page.getByRole('button', { name: 'Lật đáp án' }).click()
+      await expect(h.page.getByText('Điều đã xảy ra.')).toBeVisible()
+      await snap(h, 'review')
+      await h.page.getByRole('button', { name: 'Được', exact: true }).click()
+      await expect(h.page.getByText('Xong phiên ôn hôm nay')).toBeVisible()
+
+      await h.page.getByRole('button', { name: 'Hôm nay' }).click()
+      await expect(h.page.getByLabel('Ôn tập hôm nay')).toHaveCount(0)
+    } finally {
+      await h.close()
+    }
+  })
+})

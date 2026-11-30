@@ -81,6 +81,9 @@ importers:
       '@nexa/document-processor':
         specifier: workspace:*
         version: link:../../packages/document-processor
+      '@nexa/learning':
+        specifier: workspace:*
+        version: link:../../packages/learning
       '@nexa/llm-client':
         specifier: workspace:*
         version: link:../../packages/llm-client
@@ -240,6 +243,18 @@ importers:
       pdfjs-dist:
         specifier: ^4.9.155
         version: 4.10.38
+
+  packages/learning:
+    dependencies:
+      '@nexa/agent-runtime':
+        specifier: workspace:*
+        version: link:../agent-runtime
+      '@nexa/shared-types':
+        specifier: workspace:*
+        version: link:../shared-types
+      zod:
+        specifier: ^3.24.1
+        version: 3.25.76
 
   packages/llm-client:
     dependencies:

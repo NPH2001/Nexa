@@ -211,6 +211,7 @@ function buildHandlers(ctx: IpcContext): HandlerMap {
     ...registerActivityHandlers(ctx),
     ...registerBriefingHandlers(ctx),
     ...registerStartupTaskHandlers(ctx),
+    ...registerLearningHandlers(ctx),
     ...registerBaHandlers(ctx),
     ...registerChatHandlers(ctx),
     ...registerFileHandlers(ctx),
@@ -700,6 +701,127 @@ function registerStartupTaskHandlers(ctx: IpcContext): HandlersOf<'startupTask'>
   }
 }
 
+// ── Tự học (openspec `add-learning-space`) ────────────────────────────
+/**
+ * Mỏng có chủ ý: cờ, quyền sở hữu và ranh giới dữ liệu đều ở `LearningService`. Riêng tài liệu từ
+ * `file:pick` được đọc ở đây vì token thuộc về tầng IPC.
+ */
+function registerLearningHandlers(ctx: IpcContext): HandlersOf<'learning'> {
+  const { services } = ctx
+
+  return {
+    'learning:list': (input) => services.learning.list(input.includeArchived),
+    'learning:get': (input) => services.learning.get(input.id),
+    'learning:create': (input) => services.learning.create(input.title, input.goal),
+    'learning:update': (input) =>
+      services.learning.update(input.id, {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.goal !== undefined ? { goal: input.goal } : {}),
+      }),
+    'learning:setArchived': (input) => services.learning.setArchived(input.id, input.archived),
+    'learning:delete': (input) => {
+      services.learning.delete(input.id)
+      return { ok: true }
+    },
+    'learning:addSource': async (input) => {
+      switch (input.kind) {
+        case 'document': {
+          if (input.text !== undefined) {
+            return services.learning.addSource(input.pathId, {
+              kind: 'document',
+              label: input.label ?? 'Văn bản dán',
+              text: input.text,
+            })
+          }
+          // Kiểm cờ trước khi đụng tới file: cờ tắt thì không trích xuất gì cả.
+          services.learning.get(input.pathId)
+          const document = await readPickedTextDocument(services, input.fileToken)
+          return services.learning.addSource(input.pathId, {
+            kind: 'document',
+            label: input.label ?? document.fileName,
+            text: document.text,
+          })
+        }
+        case 'wiki_page':
+          return services.learning.addSource(input.pathId, {
+            kind: 'wiki_page',
+            reference: input.reference,
+          })
+        case 'ba_knowledge':
+          return services.learning.addSource(input.pathId, {
+            kind: 'ba_knowledge',
+            knowledgeId: input.knowledgeId,
+          })
+        case 'topic':
+          return services.learning.addSource(input.pathId, { kind: 'topic', topic: input.topic })
+      }
+    },
+    'learning:removeSource': (input) =>
+      services.learning.removeSource(input.pathId, input.sourceId),
+    'learning:generate': (input) => services.learning.generate(input.id),
+    'learning:saveDraft': (input) =>
+      services.learning.saveDraft(input.pathId, input.lessons, input.cards),
+    'learning:completeLesson': (input) =>
+      services.learning.completeLesson(input.lessonId, input.completed),
+    'learning:review': (input) => services.learning.review(input.cardId, input.grade),
+    'learning:updateCard': (input) =>
+      services.learning.updateCard(input.cardId, {
+        ...(input.question !== undefined ? { question: input.question } : {}),
+        ...(input.answer !== undefined ? { answer: input.answer } : {}),
+        ...(input.suspended !== undefined ? { suspended: input.suspended } : {}),
+      }),
+    'learning:dueCards': (input) => services.learning.dueCards(input.pathId),
+    'learning:dueCount': () => ({ count: services.learning.dueCount() }),
+  }
+}
+
+// ── Đọc file người dùng chọn (dùng chung cho Nghiệp vụ và Tự học) ────
+/**
+ * Chốt chặn cho các luồng CHỈ đọc văn bản trích xuất (Không gian Nghiệp vụ, hồ sơ chứng từ).
+ *
+ * Ảnh cho ra `text` rỗng và `chunks` rỗng, nên nếu để lọt thì model nhận một tài liệu trống
+ * và trả về một kết quả trông vẫn hợp lý — không ai biết là nó chưa đọc gì cả. Đây là chỗ
+ * duy nhất chặn được: `file:pick` chỉ lọc ở mức hộp thoại, mà renderer thì có thể bị chèn mã.
+ *
+ * Việc chặn này cũng chính là điều giữ cho phần ảnh của Không gian Nghiệp vụ đứng yên cho tới
+ * khi hợp đồng consent được duyệt (OPEN-QUESTIONS I1).
+ */
+function requireTextDocument(document: ProcessedDocument): ProcessedDocument {
+  if (document.image !== undefined || isImageKind(document.kind)) {
+    throw new NexaError(ERROR_CODES.DOCUMENT_REQUIRES_TEXT, {
+      safeDetail: 'this workspace flow consumes extracted text; images have none',
+    })
+  }
+  return document
+}
+
+/**
+ * Đổi một `fileToken` do `file:pick` cấp thành tài liệu văn bản đã trích.
+ *
+ * Renderer không bao giờ gửi đường dẫn (§5.3) — nó gửi token, main tự tra ra descriptor. Token
+ * được giải phóng ngay sau khi trích xuất, thành công hay không, đúng như đường tài liệu của chat.
+ */
+async function readPickedTextDocument(
+  services: NexaServices,
+  fileToken: string | undefined,
+): Promise<ProcessedDocument> {
+  if (fileToken === undefined) {
+    throw new NexaError(ERROR_CODES.VALIDATION_FAILED, { safeDetail: 'missing file token' })
+  }
+  const tokens = [fileToken]
+  try {
+    const [document] = await services.documents.process(services.files.resolve(tokens))
+    if (document === undefined) {
+      throw new NexaError(ERROR_CODES.FILE_UNSUPPORTED, {
+        safeDetail: 'no text could be extracted from the picked file',
+      })
+    }
+    return requireTextDocument(document)
+  } finally {
+    services.files.releaseAll(tokens)
+  }
+}
+
 // ── BA workbench ────────────────────────────────────────────────────
 function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
   const { services } = ctx
@@ -742,49 +864,6 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
   const toDocumentView = (document: ReturnType<typeof requireBaDocumentForCurrentProfile>) => {
     const { profileId: _profileId, ...view } = document
     return { ...view, needsReviewCount: services.baDocuments.countNeedsReview(document.id) }
-  }
-
-  /**
-   * Đổi một `fileToken` do `file:pick` cấp thành text.
-   *
-   * Renderer không bao giờ gửi đường dẫn (§5.3) — nó gửi token, main tự tra ra descriptor. Token
-   * được giải phóng ngay sau khi trích xuất, thành công hay không, đúng như đường tài liệu của chat.
-   */
-  /**
-   * Chốt chặn cho các luồng CHỈ đọc văn bản trích xuất (Không gian Nghiệp vụ, hồ sơ chứng từ).
-   *
-   * Ảnh cho ra `text` rỗng và `chunks` rỗng, nên nếu để lọt thì model nhận một tài liệu trống
-   * và trả về một kết quả trông vẫn hợp lý — không ai biết là nó chưa đọc gì cả. Đây là chỗ
-   * duy nhất chặn được: `file:pick` chỉ lọc ở mức hộp thoại, mà renderer thì có thể bị chèn mã.
-   *
-   * Việc chặn này cũng chính là điều giữ cho phần ảnh của Không gian Nghiệp vụ đứng yên cho tới
-   * khi hợp đồng consent được duyệt (OPEN-QUESTIONS I1).
-   */
-  const requireTextDocument = (document: ProcessedDocument): ProcessedDocument => {
-    if (document.image !== undefined || isImageKind(document.kind)) {
-      throw new NexaError(ERROR_CODES.DOCUMENT_REQUIRES_TEXT, {
-        safeDetail: 'this workspace flow consumes extracted text; images have none',
-      })
-    }
-    return document
-  }
-
-  const readPickedFileText = async (fileToken: string | undefined): Promise<string> => {
-    if (fileToken === undefined) {
-      throw new NexaError(ERROR_CODES.VALIDATION_FAILED, { safeDetail: 'missing file token' })
-    }
-    const tokens = [fileToken]
-    try {
-      const [document] = await services.documents.process(services.files.resolve(tokens))
-      if (document === undefined) {
-        throw new NexaError(ERROR_CODES.FILE_UNSUPPORTED, {
-          safeDetail: 'no text could be extracted from the picked file',
-        })
-      }
-      return requireTextDocument(document).text
-    } finally {
-      services.files.releaseAll(tokens)
-    }
   }
 
   return {
@@ -884,7 +963,7 @@ function registerBaHandlers(ctx: IpcContext): HandlersOf<'ba'> {
     },
     'ba:document:extract': async (input) => {
       requireBaDocumentForCurrentProfile(input.id)
-      const text = input.text ?? (await readPickedFileText(input.fileToken))
+      const text = input.text ?? (await readPickedTextDocument(services, input.fileToken)).text
       const result = await services.baExtraction.run(input.id, text)
       return {
         items: summarizeModel(result.model.items),

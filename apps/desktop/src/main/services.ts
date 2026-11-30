@@ -25,6 +25,7 @@ import {
   BaKnowledgeRepository,
   BaLandscapeRepository,
   StartupTaskRepository,
+  LearningRepository,
   BaReviewRepository,
   BankChecklistRepository,
   CheckInRepository,
@@ -86,6 +87,7 @@ import { FileWriter } from './file-writer.js'
 import { ProactiveCheckInService } from './proactive-check-in-service.js'
 import { DailyBriefingService } from './briefing-service.js'
 import { StartupTaskService } from './startup-task-service.js'
+import { LearningService } from './learning-service.js'
 import { mainProcessFetch } from './main-fetch.js'
 import { ChatGptAccountService } from './chatgpt-account-service.js'
 
@@ -120,6 +122,7 @@ export interface NexaServices {
   readonly checkIns: ProactiveCheckInService
   readonly briefing: DailyBriefingService
   readonly startupTasks: StartupTaskService
+  readonly learning: LearningService
   readonly memory: MemoryRepository
   readonly agents: AgentRepository
   readonly baKnowledge: BaKnowledgeRepository
@@ -477,6 +480,32 @@ export function bootstrapServices(opts: BootstrapOptions): NexaServices {
       },
       logger,
       onChanged: opts.onStartupTasksChanged,
+    }),
+    /**
+     * Tự học đọc wiki qua `mcpRouter` bằng đúng một tool đọc có tham số do main dựng (D5), và đi
+     * qua cùng cổng `resolveCallable` như chat: cờ đọc Confluence/XWiki tắt thì không đọc được.
+     */
+    learning: new LearningService({
+      profileId: profile.id,
+      repository: new LearningRepository(store),
+      baKnowledge,
+      enabled: () => settings.get().features.learningSpace,
+      settings: () => settings.get(),
+      wikiHosts: () => ({
+        confluence: services.connections.get('confluence')?.baseUrl ?? null,
+        xwiki: services.connections.get('xwiki')?.baseUrl ?? null,
+      }),
+      readWiki: async (call) => {
+        const definition = services.mcpRouter.resolveCallable(call.tool)
+        const args = services.mcpRouter.validateInput(definition, call.args)
+        return (await services.mcpRouter.callTool(call.tool, args)).rawText
+      },
+      model: {
+        resolveModel: () => models.resolveForConversation(null, null),
+        buildLlmClient: (provider, timeoutMs) =>
+          services.connections.buildLlmClient(provider, timeoutMs),
+      },
+      logger,
     }),
     baStandards,
     bankChecklists,

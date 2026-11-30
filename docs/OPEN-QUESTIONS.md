@@ -1136,3 +1136,26 @@ lại. Nexa đóng hoặc không mở Hôm nay thì không có lời gọi nền
 
 Khi lịch, mail và Teams hỏng **cùng một lý do**, Hôm nay hiện một dòng "Microsoft 365". Lý do khác
 nhau thì vẫn giữ từng dòng, để không giấu nguồn nào đang hỏng vì sao (`briefingSourceNotices`).
+
+## O. Không gian Tự học (2026-11-30, openspec `add-learning-space`)
+
+### O1. 🟡 Trần 20 lộ trình đang học mỗi profile
+
+**Bối cảnh:** bản đầu đặt trần 20 lộ trình chưa lưu trữ (`LEARNING_LIMITS.pathsPerProfile`), theo mẫu
+trần của công việc tự động. Lộ trình đã lưu trữ không tính; khôi phục khi đã đủ 20 thì bị từ chối.
+
+**Câu hỏi cho Product owner:** 20 có hợp với cách người dùng thử học không, hay nên bỏ trần và chỉ
+giữ trần 5 nguồn mỗi lộ trình (thứ thật sự giới hạn lượng dữ liệu gửi tới model)?
+
+### O2. 🟡 Liên kết lộ trình với một cam kết trong Mục tiêu
+
+**Bối cảnh:** chưa làm. Lộ trình và cam kết là hai thế giới riêng; Hôm nay chỉ có dòng đếm thẻ ôn.
+
+**Câu hỏi:** có cần "học xong lộ trình X" trở thành một cam kết có hạn không? Nếu cần, thêm sau bằng
+một cột nullable `commitment_id` — không đổi gì ở dữ liệu hiện có.
+
+### O3. 🟡 Tài liệu khi `storeExtractedText` tắt
+
+**Bối cảnh:** text tài liệu khi đó chỉ sống trong RAM của phiên (§8.1); DB chỉ có nhãn và số ký tự.
+Mở lại app thì nguồn hiện "Cần chọn lại file để soạn" và nút Soạn bị khoá cho tới khi bỏ hoặc thêm
+lại nguồn. Bài và thẻ đã lưu không bị ảnh hưởng.

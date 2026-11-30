@@ -6,6 +6,7 @@ export type UiIconName =
   | 'search'
   | 'settings'
   | 'book'
+  | 'cap'
   | 'trash'
   | 'pencil'
   | 'copy'
@@ -78,6 +79,12 @@ const paths: Record<UiIconName, React.ReactNode> = {
     <>
       <path d="m10 3-1 3-3 1-2 3 2 2-1 3 3 2 3-1 2 3 3-1 1-3 3-1 1-3-2-2 1-3-3-2-3 1-2-2Z" />
       <circle cx="12" cy="11" r="3" />
+    </>
+  ),
+  cap: (
+    <>
+      <path d="m2 9 10-5 10 5-10 5-10-5Z" />
+      <path d="M6 11v5c3 2 9 2 12 0v-5M22 9v6" />
     </>
   ),
   book: (

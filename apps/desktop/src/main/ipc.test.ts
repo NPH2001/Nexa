@@ -1796,3 +1796,79 @@ describe('IPC — công việc tự động (add-startup-tasks)', () => {
     expect(service.save).not.toHaveBeenCalled()
   })
 })
+
+describe('IPC — Tự học (add-learning-space)', () => {
+  const PATH_ID = '00000000-0000-4000-8000-0000000000d1'
+  const TOKEN = '00000000-0000-4000-8000-0000000000d2'
+
+  function withLearning(h: ReturnType<typeof registerHarness>, enabled = true) {
+    const disabled = () => {
+      throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
+        safeDetail: 'learning space is disabled',
+      })
+    }
+    const service = {
+      list: vi.fn(() => (enabled ? [] : disabled())),
+      get: vi.fn(() => (enabled ? {} : disabled())),
+      addSource: vi.fn(async () => ({ ok: true })),
+    }
+    Object.assign(h.services, { learning: service })
+    return service
+  }
+
+  it('cờ tắt ⇒ learning:list bị từ chối', async () => {
+    const h = registerHarness()
+    withLearning(h, false)
+    const result = await h.handlers.get('learning:list')?.({}, {})
+    expect(result).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+  })
+
+  it('cờ tắt ⇒ không trích xuất file nào', async () => {
+    const h = registerHarness()
+    withLearning(h, false)
+    await h.handlers.get('learning:addSource')?.(
+      {},
+      { pathId: PATH_ID, kind: 'document', fileToken: TOKEN },
+    )
+    expect(h.documentsProcess).not.toHaveBeenCalled()
+  })
+
+  it('tài liệu từ file: lấy tên file làm nhãn và giải phóng token', async () => {
+    const h = registerHarness()
+    const service = withLearning(h)
+    h.documentsProcess.mockResolvedValue([
+      {
+        fileName: 'quy-trinh.docx',
+        kind: 'docx',
+        sizeBytes: 10,
+        sourcePathHash: 'a'.repeat(64),
+        text: 'Bước 1',
+        chunks: [],
+        charCount: 6,
+        estimatedTokens: 2,
+        truncated: false,
+      },
+    ])
+    await h.handlers.get('learning:addSource')?.(
+      {},
+      { pathId: PATH_ID, kind: 'document', fileToken: TOKEN },
+    )
+    expect(service.addSource).toHaveBeenCalledWith(PATH_ID, {
+      kind: 'document',
+      label: 'quy-trinh.docx',
+      text: 'Bước 1',
+    })
+    expect(h.services.files.releaseAll).toHaveBeenCalledWith([TOKEN])
+  })
+
+  it('wiki: renderer chỉ gửi tham chiếu, không gửi nội dung', async () => {
+    const h = registerHarness()
+    const service = withLearning(h)
+    const result = await h.handlers.get('learning:addSource')?.(
+      {},
+      { pathId: PATH_ID, kind: 'wiki_page', reference: '123', content: 'chen' },
+    )
+    expect(result).toMatchObject({ error: { code: ERROR_CODES.VALIDATION_FAILED } })
+    expect(service.addSource).not.toHaveBeenCalled()
+  })
+})

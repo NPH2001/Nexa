@@ -1063,6 +1063,78 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE conversations DROP COLUMN data_scope;
     `,
   },
+  {
+    version: 19,
+    name: 'learning-space',
+    /**
+     * Không gian Tự học (openspec `add-learning-space`, D2).
+     *
+     * Cột thường chỉ giữ thứ cần truy vấn hay sắp xếp (lịch ôn, trạng thái, thứ tự); mọi chữ người
+     * dùng nhập, nội dung nguồn, bài học và thẻ nằm trong `payload_ciphertext`. CASCADE từ profile
+     * xuống tận thẻ, nên xoá lộ trình hay purge profile không để lại gì.
+     *
+     * `data_scope` một chiều như `conversations.data_scope`: không có đường hạ về `standard`.
+     */
+    up: `
+      CREATE TABLE learning_paths (
+        id                  TEXT PRIMARY KEY,
+        profile_id          TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
+        data_scope          TEXT NOT NULL DEFAULT 'standard'
+                              CHECK (data_scope IN ('standard','internal_only')),
+        archived_at         TEXT,
+        payload_ciphertext  TEXT NOT NULL,
+        created_at          TEXT NOT NULL,
+        updated_at          TEXT NOT NULL
+      );
+      CREATE INDEX idx_learning_paths_profile ON learning_paths(profile_id, archived_at, updated_at DESC);
+
+      CREATE TABLE learning_sources (
+        id                  TEXT PRIMARY KEY,
+        path_id             TEXT NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
+        kind                TEXT NOT NULL
+                              CHECK (kind IN ('document','wiki_page','ba_knowledge','topic')),
+        char_count          INTEGER NOT NULL,
+        truncated           INTEGER NOT NULL DEFAULT 0,
+        payload_ciphertext  TEXT NOT NULL,
+        created_at          TEXT NOT NULL
+      );
+      CREATE INDEX idx_learning_sources_path ON learning_sources(path_id);
+
+      CREATE TABLE learning_lessons (
+        id                  TEXT PRIMARY KEY,
+        path_id             TEXT NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
+        position            INTEGER NOT NULL,
+        unverified          INTEGER NOT NULL DEFAULT 0,
+        completed_at        TEXT,
+        payload_ciphertext  TEXT NOT NULL,
+        created_at          TEXT NOT NULL
+      );
+      CREATE INDEX idx_learning_lessons_path ON learning_lessons(path_id, position);
+
+      CREATE TABLE learning_cards (
+        id                  TEXT PRIMARY KEY,
+        path_id             TEXT NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
+        lesson_id           TEXT NOT NULL REFERENCES learning_lessons(id) ON DELETE CASCADE,
+        interval_days       REAL NOT NULL DEFAULT 0,
+        ease                REAL NOT NULL DEFAULT 2.5,
+        reps                INTEGER NOT NULL DEFAULT 0,
+        lapses              INTEGER NOT NULL DEFAULT 0,
+        due_at              TEXT NOT NULL,
+        last_reviewed_at    TEXT,
+        suspended           INTEGER NOT NULL DEFAULT 0,
+        payload_ciphertext  TEXT NOT NULL,
+        created_at          TEXT NOT NULL,
+        updated_at          TEXT NOT NULL
+      );
+      CREATE INDEX idx_learning_cards_due ON learning_cards(path_id, suspended, due_at);
+    `,
+    down: `
+      DROP TABLE IF EXISTS learning_cards;
+      DROP TABLE IF EXISTS learning_lessons;
+      DROP TABLE IF EXISTS learning_sources;
+      DROP TABLE IF EXISTS learning_paths;
+    `,
+  },
 ]
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

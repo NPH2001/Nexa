@@ -104,6 +104,7 @@ export function DataPanel(props: {
   ]
 
   const baLocked = props.lockedFeatures.includes('baWorkbench')
+  const learningLocked = props.lockedFeatures.includes('learningSpace')
 
   return (
     <>
@@ -340,6 +341,26 @@ export function DataPanel(props: {
           <span>
             Bật không gian Nghiệp vụ
             {baLocked && <span className="tag">bị khoá bởi chính sách tổ chức</span>}
+          </span>
+        </label>
+      </section>
+
+      <section className="panel">
+        <h2>Không gian Tự học</h2>
+        <p className="muted">
+          Lộ trình học từ chủ đề, tài liệu hoặc kiến thức nội bộ, kèm thẻ ôn giãn cách. Lộ trình có
+          nguồn wiki hay tri thức nghiệp vụ chỉ được soạn bằng model nội bộ.
+        </p>
+        <label className="checkbox">
+          <input
+            type="checkbox"
+            checked={props.settings.features.learningSpace}
+            disabled={learningLocked}
+            onChange={(e) => update({ features: { learningSpace: e.target.checked } as never })}
+          />
+          <span>
+            Bật không gian Tự học
+            {learningLocked && <span className="tag">bị khoá bởi chính sách tổ chức</span>}
           </span>
         </label>
       </section>

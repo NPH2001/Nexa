@@ -21,6 +21,8 @@ export function Sidebar(props: {
   view: View
   /** Đích Nghiệp vụ chỉ hiện khi cờ bật — ẩn một đích chưa dùng được đỡ khó hiểu hơn là khoá nó. */
   baEnabled: boolean
+  /** Đích Tự học chỉ hiện khi cờ `features.learningSpace` bật. */
+  learningEnabled: boolean
   conversations: readonly Conversation[]
   activeId: string | null
   mcpStatus: McpStatusEvent | null
@@ -130,6 +132,17 @@ export function Sidebar(props: {
           >
             <UiIcon name="book" />
             Nghiệp vụ
+          </button>
+        )}
+        {props.learningEnabled && (
+          <button
+            type="button"
+            className={`btn btn-block ${props.view === 'learning' ? 'btn-active' : ''}`}
+            aria-current={props.view === 'learning' ? 'page' : undefined}
+            onClick={() => props.onChangeView('learning')}
+          >
+            <UiIcon name="cap" />
+            Tự học
           </button>
         )}
         <button
