@@ -16,6 +16,8 @@ export interface AgentDraft {
   readonly baWorkbench: boolean
   /** `provider:modelId`, hoặc rỗng khi agent không gắn model. */
   readonly modelKey: string
+  /** Agent được giao việc (openspec `add-agent-delegation`). */
+  readonly delegateIds: readonly string[]
 }
 
 export const AGENT_NAME_LIMIT = 60
@@ -29,6 +31,7 @@ export const emptyAgentDraft = (): AgentDraft => ({
   commitments: true,
   baWorkbench: true,
   modelKey: '',
+  delegateIds: [],
 })
 
 /**
@@ -126,6 +129,7 @@ export function draftToPayload(draft: AgentDraft): {
   localGroups: Agent['localGroups']
   modelId: string | null
   modelProvider: ChatModelProvider | null
+  delegateIds: readonly string[]
 } {
   const model = splitModelKey(draft.modelKey)
   return {
@@ -136,6 +140,7 @@ export function draftToPayload(draft: AgentDraft): {
     localGroups: { commitments: draft.commitments, baWorkbench: draft.baWorkbench },
     modelId: model?.modelId ?? null,
     modelProvider: model?.modelProvider ?? null,
+    delegateIds: draft.delegateIds,
   }
 }
 
@@ -148,6 +153,7 @@ export function agentToDraft(agent: Agent): AgentDraft {
     commitments: agent.localGroups.commitments,
     baWorkbench: agent.localGroups.baWorkbench,
     modelKey: toModelKey(agent),
+    delegateIds: agent.delegateIds,
   }
 }
 
@@ -164,6 +170,28 @@ export function shouldWarnExternalInstructions(draft: AgentDraft): boolean {
 /** Dòng mô tả ngắn hiển thị cạnh bộ chọn agent trong chat. */
 export function describeActiveAgent(agent: Agent): string {
   return `${agent.name} · ${TOOL_CEILING_LABELS[agent.toolCeiling]}`
+}
+
+/**
+ * Agent chọn được làm agent được giao việc: chưa archive và không phải agent đang sửa. Agent đã
+ * archive mà draft vẫn giữ thì vẫn hiện để người dùng bỏ chọn được.
+ */
+export function delegateChoices(
+  agents: readonly Agent[],
+  editingId: string | null,
+  selected: readonly string[],
+): Agent[] {
+  return agents.filter(
+    (agent) => agent.id !== editingId && (!agent.archived || selected.includes(agent.id)),
+  )
+}
+
+/** Tên các agent được giao việc, theo thứ tự đã lưu; id không còn trong danh sách thì bỏ. */
+export function delegateNames(agent: Agent, agents: readonly Agent[]): string[] {
+  return agent.delegateIds.flatMap((id) => {
+    const found = agents.find((candidate) => candidate.id === id)
+    return found === undefined ? [] : [found.name]
+  })
 }
 
 /** Agent chọn được cho hội thoại: chưa archive, trừ agent hội thoại đang dùng sẵn. */

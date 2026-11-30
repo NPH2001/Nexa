@@ -268,7 +268,16 @@ describe('agent IPC schemas', () => {
       localGroups: { commitments: true, baWorkbench: true },
       modelId: null,
       modelProvider: null,
+      delegateIds: [],
     })
+  })
+
+  it('delegateIds chỉ nhận uuid, tối đa 10, và sửa được qua update', () => {
+    expect(() => agentCreateSchema.parse({ name: 'a', delegateIds: ['khong-phai-uuid'] })).toThrow()
+    expect(() =>
+      agentCreateSchema.parse({ name: 'a', delegateIds: Array.from({ length: 11 }, () => id) }),
+    ).toThrow()
+    expect(agentUpdateSchema.parse({ id, delegateIds: [] })).toEqual({ id, delegateIds: [] })
   })
 
   it('từ chối tên rỗng, hướng dẫn quá dài, icon ngoài danh sách, trần ngoài preset', () => {

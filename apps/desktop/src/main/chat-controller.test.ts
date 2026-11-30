@@ -11,6 +11,7 @@ import {
 import { Logger, MemorySink } from '@nexa/observability'
 import { COMMITMENT_CREATE_TOOL } from './commitment-tools.js'
 import type { NexaServices } from './services.js'
+import type * as AgentRuntimeModule from '@nexa/agent-runtime'
 
 interface RuntimeDependencies {
   requestConfirmation(
@@ -36,15 +37,18 @@ interface RuntimeInput {
 
 const runtimeMock = vi.hoisted(() => ({
   deps: null as RuntimeDependencies | null,
+  allDeps: [] as RuntimeDependencies[],
   runTurn: vi.fn(),
 }))
 
-vi.mock('@nexa/agent-runtime', () => ({
+vi.mock('@nexa/agent-runtime', async (importOriginal) => ({
+  delegationCeiling: (await importOriginal<typeof AgentRuntimeModule>()).delegationCeiling,
   MAX_COMMITMENTS_IN_CONTEXT: 10,
   MAX_BA_KNOWLEDGE_IN_CONTEXT: 10,
   AgentRuntime: class {
     constructor(deps: RuntimeDependencies) {
       runtimeMock.deps = deps
+      runtimeMock.allDeps.push(deps)
     }
 
     runTurn(input: RuntimeInput): unknown {
@@ -82,7 +86,7 @@ interface Harness {
   }
 }
 
-function makeHarness(opts: { agent?: Agent } = {}): Harness {
+function makeHarness(opts: { agent?: Agent; otherAgents?: readonly Agent[] } = {}): Harness {
   const auditRecord = vi.fn()
   const activityRecord = vi.fn()
   const appendMessage = vi.fn((input: { role: string }) => ({
@@ -144,7 +148,12 @@ function makeHarness(opts: { agent?: Agent } = {}): Harness {
       })),
     },
     settings: { get: vi.fn(() => DEFAULT_APP_SETTINGS) },
-    agents: { get: vi.fn(() => opts.agent ?? null) },
+    agents: {
+      get: vi.fn(
+        (id: string) =>
+          [opts.agent, ...(opts.otherAgents ?? [])].find((agent) => agent?.id === id) ?? null,
+      ),
+    },
     // Chỉ để dựng được registry BA khi test bật cờ; không test nào gọi tool BA ở đây.
     baKnowledge: { listForContext: vi.fn(() => []), recordUsage: vi.fn() },
     baDocuments: {},
@@ -211,6 +220,7 @@ function makeAgent(over: Partial<Agent> = {}): Agent {
     localGroups: { commitments: true, baWorkbench: true },
     modelId: null,
     modelProvider: null,
+    delegateIds: [],
     archived: false,
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -224,6 +234,7 @@ function input(fileTokens: string[] = []): ChatSendInput {
 
 beforeEach(() => {
   runtimeMock.deps = null
+  runtimeMock.allDeps = []
   runtimeMock.runTurn.mockReset()
 })
 
@@ -1153,5 +1164,118 @@ describe('xác nhận hai bước cho xoá vĩnh viễn (A2/A3)', () => {
 
     expect(h.mocks.confirmDestructive).not.toHaveBeenCalled()
     await expect(decision()).resolves.toBe('approved')
+  })
+})
+
+describe('add-agent-delegation — agent giao việc cho agent liên kết', () => {
+  const DELEGATE_ID = '00000000-0000-4000-8000-0000000000b1'
+  const delegate = makeAgent({
+    id: DELEGATE_ID,
+    name: 'Tra cứu Jira',
+    instructions: 'Chuyên tra cứu Jira.',
+    toolCeiling: 'jira-full',
+  })
+  const parent = makeAgent({ toolCeiling: 'all', delegateIds: [DELEGATE_ID] })
+
+  interface LocalTools {
+    list(): { name: string }[]
+    get(name: string): { execute(input: unknown): Promise<{ forModel: string }> } | undefined
+  }
+  const parentTools = (): LocalTools | null =>
+    (runtimeMock.allDeps[0]?.localTools ?? null) as LocalTools | null
+
+  it('agent có liên kết ⇒ có tool giao việc và hướng dẫn liệt kê agent liên kết', async () => {
+    const h = makeHarness({ agent: parent, otherAgents: [delegate] })
+    runtimeMock.runTurn.mockResolvedValueOnce({ text: 'ok', truncatedContextCount: 0 })
+    await h.controller.send(input())
+    await vi.waitFor(() => expect(runtimeMock.runTurn).toHaveBeenCalledOnce())
+
+    expect(
+      parentTools()
+        ?.list()
+        .map((d) => d.name),
+    ).toContain('nexa_giao_viec_agent')
+    const turn = runtimeMock.runTurn.mock.calls[0]?.[0] as { agentInstructions: string }
+    expect(turn.agentInstructions).toContain('Luôn trả lời bằng bảng.')
+    expect(turn.agentInstructions).toContain(DELEGATE_ID)
+  })
+
+  it('agent liên kết đã archive ⇒ không có tool giao việc', async () => {
+    const h = makeHarness({ agent: parent, otherAgents: [{ ...delegate, archived: true }] })
+    runtimeMock.runTurn.mockResolvedValueOnce({ text: 'ok', truncatedContextCount: 0 })
+    await h.controller.send(input())
+    await vi.waitFor(() => expect(runtimeMock.runTurn).toHaveBeenCalledOnce())
+
+    expect(parentTools()).toBeNull()
+  })
+
+  it('lượt con: cùng model, chỉ đọc, chỉ nhận task, không tool cục bộ, không hỏi xác nhận', async () => {
+    const h = makeHarness({ agent: parent, otherAgents: [delegate] })
+    runtimeMock.runTurn.mockImplementationOnce(async () => {
+      const result = await parentTools()
+        ?.get('nexa_giao_viec_agent')
+        ?.execute({ agent_id: DELEGATE_ID, task: 'Đếm issue quá hạn' })
+      return { text: result?.forModel ?? '', truncatedContextCount: 0 }
+    })
+    runtimeMock.runTurn.mockResolvedValueOnce({ text: 'Có 3 issue', truncatedContextCount: 0 })
+    await h.controller.send(input())
+    await vi.waitFor(() => expect(h.mocks.finalizeMessage).toHaveBeenCalled())
+
+    const [parentTurn, childTurn] = runtimeMock.runTurn.mock.calls.map((call) => call[0]) as {
+      modelId: string
+      history: unknown
+      toolCeiling: string
+      agentInstructions?: string
+      memoryFacts?: unknown
+      toolCalls: unknown
+      signal: unknown
+    }[]
+    expect(childTurn).toMatchObject({
+      modelId: 'model-a',
+      history: [{ role: 'user', content: 'Đếm issue quá hạn' }],
+      toolCeiling: 'jira-read',
+      agentInstructions: 'Chuyên tra cứu Jira.',
+    })
+    expect(childTurn).not.toHaveProperty('memoryFacts')
+    expect(childTurn?.toolCalls).toBe(parentTurn?.toolCalls)
+    expect(childTurn?.signal).toBe(parentTurn?.signal)
+
+    const childDeps = runtimeMock.allDeps[1]
+    expect(childDeps?.localTools).toBeNull()
+    await expect(childDeps?.requestConfirmation({} as never, 'x')).resolves.toBe('cancelled')
+
+    expect(h.mocks.finalizeMessage).toHaveBeenCalledWith(
+      'message-assistant',
+      expect.stringContaining('Có 3 issue'),
+      'complete',
+      expect.anything(),
+    )
+  })
+
+  it('chữ của lượt con không chen vào câu trả lời, trạng thái tool thì có', async () => {
+    const h = makeHarness({ agent: parent, otherAgents: [delegate] })
+    runtimeMock.runTurn.mockImplementationOnce(async () => {
+      await parentTools()
+        ?.get('nexa_giao_viec_agent')
+        ?.execute({ agent_id: DELEGATE_ID, task: 'x' })
+      return { text: 'xong', truncatedContextCount: 0 }
+    })
+    runtimeMock.runTurn.mockImplementationOnce(async (turn: RuntimeInput) => {
+      turn.emit({ type: 'text-delta', delta: 'BÍ MẬT' })
+      turn.emit({
+        type: 'tool-status',
+        toolCallRecordId: 'r1',
+        toolName: 'jira_search',
+        phase: 'done',
+      })
+      return { text: 'kết quả', truncatedContextCount: 0 }
+    })
+    await h.controller.send(input())
+    await vi.waitFor(() => expect(h.mocks.finalizeMessage).toHaveBeenCalled())
+
+    const channels = h.mocks.sendToRenderer.mock.calls.map((call) => call[0])
+    const payloads = JSON.stringify(h.mocks.sendToRenderer.mock.calls)
+    expect(channels).toContain(NEXA_EVENTS.toolStatus)
+    expect(payloads).not.toContain('BÍ MẬT')
   })
 })

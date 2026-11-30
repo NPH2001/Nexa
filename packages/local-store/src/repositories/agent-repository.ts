@@ -25,6 +25,8 @@ export interface CreateAgentInput {
   readonly localGroups: AgentLocalGroups
   readonly modelId: string | null
   readonly modelProvider: ChatModelProvider | null
+  /** Agent được giao việc. Vắng ⇒ không liên kết. */
+  readonly delegateIds?: readonly string[]
 }
 
 export type UpdateAgentInput = Partial<Omit<CreateAgentInput, 'profileId'>>
@@ -35,6 +37,18 @@ export class AgentRepository {
   create(input: CreateAgentInput): Agent {
     const id = randomUUID()
     const now = this.store.nowIso()
+    return this.store.transaction(() => {
+      this.insertAgent(id, now, input)
+      if (input.delegateIds !== undefined) {
+        this.replaceDelegates(id, input.profileId, input.delegateIds)
+      }
+      // Chỉ ghi id: tên và hướng dẫn có thể chứa dữ liệu người dùng, không được vào log.
+      this.store.log.info('agent-created', { agentId: id, profileId: input.profileId })
+      return this.getOrThrow(id)
+    })
+  }
+
+  private insertAgent(id: string, now: string, input: CreateAgentInput): void {
     this.store.handle
       .prepare(
         `INSERT INTO agents
@@ -55,9 +69,6 @@ export class AgentRepository {
         now,
         now,
       )
-    // Chỉ ghi id: tên và hướng dẫn có thể chứa dữ liệu người dùng, không được vào log.
-    this.store.log.info('agent-created', { agentId: id, profileId: input.profileId })
-    return this.getOrThrow(id)
   }
 
   get(id: string): Agent | null {
@@ -110,6 +121,9 @@ export class AgentRepository {
         updates.push('model_provider = ?')
         params.push(n(patch.modelProvider))
       }
+      if (patch.delegateIds !== undefined) {
+        this.replaceDelegates(id, current.profileId, patch.delegateIds)
+      }
 
       updates.push('updated_at = ?')
       params.push(this.store.nowIso(), id)
@@ -134,6 +148,44 @@ export class AgentRepository {
     // `conversations.agent_id` là ON DELETE SET NULL: hội thoại còn, về persona mặc định.
     this.store.handle.prepare('DELETE FROM agents WHERE id = ?').run(id)
     this.store.log.info('agent-deleted', { agentId: id, profileId: current.profileId })
+  }
+
+  /**
+   * Ghi lại toàn bộ danh sách liên kết. Gọi trong transaction của `create/update` để một id sai
+   * không để lại agent nửa vời.
+   *
+   * Kiểm tra ở đây chứ không chỉ ở IPC: ranh giới profile là bất biến của dữ liệu, không phải của
+   * một màn hình.
+   */
+  private replaceDelegates(id: string, profileId: string, delegateIds: readonly string[]): void {
+    const unique = [...new Set(delegateIds)]
+    for (const delegateId of unique) {
+      if (delegateId === id) {
+        throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
+          safeDetail: 'agent cannot delegate to itself',
+        })
+      }
+      const owner = this.store.handle
+        .prepare('SELECT profile_id FROM agents WHERE id = ?')
+        .get(delegateId)
+      if (owner === undefined || String(owner['profile_id']) !== profileId) {
+        throw new NexaError(ERROR_CODES.VALIDATION_FAILED, {
+          safeDetail: 'delegate agent not found for current profile',
+        })
+      }
+    }
+    this.store.handle.prepare('DELETE FROM agent_delegates WHERE agent_id = ?').run(id)
+    const insert = this.store.handle.prepare(
+      'INSERT INTO agent_delegates (agent_id, delegate_id) VALUES (?, ?)',
+    )
+    for (const delegateId of unique) insert.run(id, delegateId)
+  }
+
+  private listDelegateIds(id: string): string[] {
+    return this.store.handle
+      .prepare('SELECT delegate_id FROM agent_delegates WHERE agent_id = ? ORDER BY rowid')
+      .all(id)
+      .map((row) => String(row['delegate_id']))
   }
 
   private setArchived(id: string, archivedAt: string | null, event: string): Agent {
@@ -168,6 +220,7 @@ export class AgentRepository {
         row['model_provider'] === null
           ? null
           : (String(row['model_provider']) as ChatModelProvider),
+      delegateIds: this.listDelegateIds(String(row['id'])),
       archived: row['archived_at'] !== null,
       createdAt: String(row['created_at']),
       updatedAt: String(row['updated_at']),

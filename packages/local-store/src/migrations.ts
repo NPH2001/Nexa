@@ -1063,6 +1063,27 @@ export const MIGRATIONS: readonly Migration[] = [
       ALTER TABLE conversations DROP COLUMN data_scope;
     `,
   },
+  {
+    version: 19,
+    name: 'agent-delegates',
+    /**
+     * Liên kết giao việc giữa agent (openspec `add-agent-delegation`, D1). Một chiều: A giao được
+     * cho B không có nghĩa B giao được cho A. Cả hai FK CASCADE nên xoá agent nào thì liên kết
+     * tới và từ nó cùng biến mất — không có id mồ côi như khi lưu JSON trong `agents`.
+     */
+    up: `
+      CREATE TABLE agent_delegates (
+        agent_id     TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        delegate_id  TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        PRIMARY KEY (agent_id, delegate_id),
+        CHECK (agent_id <> delegate_id)
+      );
+      CREATE INDEX idx_agent_delegates_delegate ON agent_delegates(delegate_id);
+    `,
+    down: `
+      DROP TABLE IF EXISTS agent_delegates;
+    `,
+  },
 ]
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0

@@ -8,6 +8,8 @@ import {
   TOOL_CEILING_LABELS,
   TOOL_CEILING_OPTIONS,
   agentToDraft,
+  delegateChoices,
+  delegateNames,
   describeActiveAgent,
   describeToolCeiling,
   draftToPayload,
@@ -30,6 +32,7 @@ function agent(over: Partial<Agent> = {}): Agent {
     localGroups: { commitments: true, baWorkbench: false },
     modelId: null,
     modelProvider: null,
+    delegateIds: [],
     archived: false,
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -156,6 +159,7 @@ describe('draft ↔ payload', () => {
       localGroups: source.localGroups,
       modelId: 'm',
       modelProvider: 'litellm',
+      delegateIds: [],
     })
   })
 
@@ -216,5 +220,28 @@ describe('biểu tượng agent', () => {
     const views = AGENT_ICONS.map((icon) => AGENT_ICON_VIEW[icon])
     expect(new Set(views.map((v) => v.icon)).size).toBe(AGENT_ICONS.length)
     expect(new Set(views.map((v) => v.label)).size).toBe(AGENT_ICONS.length)
+  })
+})
+
+describe('agent được giao việc (openspec add-agent-delegation)', () => {
+  const a = agent({ id: '00000000-0000-4000-8000-0000000000a1', name: 'A' })
+  const b = agent({ id: '00000000-0000-4000-8000-0000000000b1', name: 'B' })
+  const c = agent({ id: '00000000-0000-4000-8000-0000000000c1', name: 'C', archived: true })
+
+  it('không cho tự chọn chính mình, ẩn agent đã archive chưa được chọn', () => {
+    expect(delegateChoices([a, b, c], a.id, []).map((x) => x.name)).toEqual(['B'])
+  })
+
+  it('agent đã archive nhưng đang được chọn vẫn hiện để bỏ chọn', () => {
+    expect(delegateChoices([a, b, c], a.id, [c.id]).map((x) => x.name)).toEqual(['B', 'C'])
+  })
+
+  it('tên agent liên kết theo thứ tự đã lưu, bỏ id không còn', () => {
+    const parent = agent({ delegateIds: [c.id, 'mất', b.id] })
+    expect(delegateNames(parent, [a, b, c])).toEqual(['C', 'B'])
+  })
+
+  it('draft ↔ payload giữ danh sách liên kết', () => {
+    expect(draftToPayload(agentToDraft(agent({ delegateIds: [b.id] }))).delegateIds).toEqual([b.id])
   })
 })

@@ -16,6 +16,8 @@ import {
   TOOL_CEILING_LABELS,
   TOOL_CEILING_OPTIONS,
   agentToDraft,
+  delegateChoices,
+  delegateNames,
   describeToolCeiling,
   draftToPayload,
   emptyAgentDraft,
@@ -349,6 +351,38 @@ export function AgentsView(props: {
               </span>
             </fieldset>
 
+            <fieldset className="field goal-form-full">
+              <legend>Có thể giao việc cho</legend>
+              {delegateChoices(agents, editingId, draft.delegateIds).length === 0 ? (
+                <span className="muted small">Chưa có agent nào khác để liên kết.</span>
+              ) : (
+                delegateChoices(agents, editingId, draft.delegateIds).map((candidate) => (
+                  <label key={candidate.id} className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={draft.delegateIds.includes(candidate.id)}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          delegateIds: event.target.checked
+                            ? [...current.delegateIds, candidate.id]
+                            : current.delegateIds.filter((id) => id !== candidate.id),
+                        }))
+                      }
+                    />
+                    <span>
+                      {candidate.name}
+                      {candidate.archived ? ' (đã lưu trữ)' : ''}
+                    </span>
+                  </label>
+                ))
+              )}
+              <span className="muted small">
+                Agent này có thể nhờ các agent được chọn tra cứu hộ. Agent được giao việc chỉ đọc dữ
+                liệu, không thay đổi được gì, và không vượt phạm vi công cụ của agent này.
+              </span>
+            </fieldset>
+
             {showNameError && <p className="error-inline goal-form-full">{validation}</p>}
 
             {shouldWarnExternalInstructions(draft) && (
@@ -401,6 +435,7 @@ export function AgentsView(props: {
           <AgentList
             title="Đang dùng"
             agents={activeAgents}
+            allAgents={agents}
             busy={busy}
             onEdit={startEditing}
             onToggleArchive={toggleArchive}
@@ -410,6 +445,7 @@ export function AgentsView(props: {
             <AgentList
               title="Đã lưu trữ"
               agents={archivedAgents}
+              allAgents={agents}
               busy={busy}
               onEdit={startEditing}
               onToggleArchive={toggleArchive}
@@ -436,6 +472,7 @@ export function AgentsView(props: {
 function AgentList(props: {
   title: string
   agents: readonly Agent[]
+  allAgents: readonly Agent[]
   busy: string | null
   onEdit: (agent: Agent) => void
   onToggleArchive: (agent: Agent) => void
@@ -489,6 +526,11 @@ function AgentList(props: {
               )}
               {agent.modelId !== null && agent.modelProvider !== null && (
                 <p className="muted small">Model: {toModelKey(agent)}</p>
+              )}
+              {delegateNames(agent, props.allAgents).length > 0 && (
+                <p className="muted small">
+                  Giao việc cho: {delegateNames(agent, props.allAgents).join(', ')}
+                </p>
               )}
             </li>
           ))}

@@ -115,7 +115,14 @@ async function call<T>(channel: string, payload?: unknown): Promise<T> {
 /** Cấu hình agent gửi lên main; không có `profileId` — main tự bind. */
 export type AgentPayload = Pick<
   Agent,
-  'name' | 'icon' | 'instructions' | 'toolCeiling' | 'localGroups' | 'modelId' | 'modelProvider'
+  | 'name'
+  | 'icon'
+  | 'instructions'
+  | 'toolCeiling'
+  | 'localGroups'
+  | 'modelId'
+  | 'modelProvider'
+  | 'delegateIds'
 >
 
 export const api = {

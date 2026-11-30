@@ -13,6 +13,7 @@ import {
   type ChatSendInput,
   type ConfirmationRequest,
   type LlmProvider,
+  type ToolPreset,
   type ToolPreview,
   type ToolStatusEvent,
 } from '@nexa/shared-types'
@@ -23,12 +24,14 @@ import {
   MAX_BA_KNOWLEDGE_IN_CONTEXT,
   MAX_COMMITMENTS_IN_CONTEXT,
   type ApprovalDecision,
+  type RuntimeEvent,
   type ToolCallSink,
 } from '@nexa/agent-runtime'
 import type { ProcessedDocument } from '@nexa/document-processor'
 import type { NexaServices } from './services.js'
 import { createCommitmentToolRegistry } from './commitment-tools.js'
 import { composeLocalToolRegistries, createBaToolRegistry } from './ba-tools.js'
+import { createDelegationToolRegistry, describeDelegates } from './delegation-tools.js'
 
 interface InFlight {
   readonly controller: AbortController
@@ -244,6 +247,19 @@ export class ChatController {
     if (agentId === null) return null
     const agent = this.services.agents.get(agentId)
     return agent !== null && agent.profileId === this.services.profileId ? agent : null
+  }
+
+  /**
+   * Agent liên kết của `agent` có thể giao việc lúc này (openspec `add-agent-delegation`).
+   * Archive hoặc khác profile ⇒ bỏ qua, cùng lập trường fail-closed với `resolveAgent`.
+   */
+  private resolveDelegates(agent: Agent): Agent[] {
+    return agent.delegateIds
+      .map((id) => this.services.agents.get(id))
+      .filter(
+        (delegate): delegate is Agent =>
+          delegate !== null && !delegate.archived && delegate.profileId === this.services.profileId,
+      )
   }
 
   /** §9.3 "hỗ trợ cancel từ UI". */
@@ -574,21 +590,68 @@ export class ChatController {
         settingsNow.agentCommitmentToolsEnabled && (agent?.localGroups.commitments ?? true)
       const baToolsOn = settingsNow.features.baWorkbench && (agent?.localGroups.baWorkbench ?? true)
 
-      const runtime = new AgentRuntime({
-        llm: this.services.connections.buildLlmClient(
-          params.modelProvider,
-          this.services.settings.get().llmTimeoutMs,
-        ),
-        // Router gộp Jira/Confluence, Redmine và XWiki (ADR 0010).
-        mcp: this.services.mcpRouter,
-        guard: this.services.guard,
-        tracker: this.services.tracker,
-        logger: this.services.logger,
-        settings: () => this.services.settings.get(),
-        actingAccount: () => this.services.connections.get('jira')?.username ?? 'unknown',
-        jiraBaseUrl: () => this.services.connections.get('jira')?.baseUrl ?? '',
-        confluenceBaseUrl: () => this.services.connections.get('confluence')?.baseUrl ?? '',
-        requestConfirmation: (request) => this.askUser(request, requestId),
+      const emitRuntimeEvent = (event: RuntimeEvent): void => {
+        switch (event.type) {
+          case 'text-delta':
+            text += event.delta
+            this.emit<ChatDeltaEvent>(NEXA_EVENTS.chatDelta, {
+              requestId,
+              conversationId,
+              messageId: assistantMessageId,
+              delta: event.delta,
+            })
+            break
+          case 'tool-status':
+            this.emit<ToolStatusEvent>(NEXA_EVENTS.toolStatus, {
+              requestId,
+              conversationId,
+              toolCallId: event.toolCallRecordId,
+              toolName: event.toolName,
+              phase: event.phase,
+              ...(event.detail !== undefined ? { detail: event.detail } : {}),
+            })
+            break
+          case 'context-truncated':
+            break
+        }
+      }
+
+      const delegates = agent === null ? [] : this.resolveDelegates(agent)
+      const delegationTools =
+        agent === null
+          ? null
+          : createDelegationToolRegistry({
+              parentCeiling: agent.toolCeiling,
+              delegates,
+              run: (delegate, task, ceiling) =>
+                this.runDelegate({
+                  requestId,
+                  conversationId,
+                  modelId: params.modelId,
+                  modelProvider: params.modelProvider,
+                  contextWindowTokens: params.contextWindowTokens,
+                  delegate,
+                  task,
+                  ceiling,
+                  sink,
+                  signal: params.controller.signal,
+                  // Chỉ chuyển trạng thái tool: chữ của agent con quay về agent cha qua tool
+                  // result, không chen vào câu trả lời người dùng đang đọc (D5).
+                  emit: (event) => {
+                    if (event.type === 'tool-status') emitRuntimeEvent(event)
+                  },
+                }),
+            })
+      const agentInstructions =
+        agent === null
+          ? undefined
+          : [agent.instructions, describeDelegates(delegates)]
+              .filter((part) => part.trim() !== '')
+              .join('\n\n')
+
+      const runtime = this.createRuntime(
+        params.modelProvider,
+        (request) => this.askUser(request, requestId),
         // Dựng theo từng lượt để hội thoại nguồn được gắn cứng vào cam kết agent đề xuất.
         // Setting tắt ⇒ null ⇒ tool không xuất hiện trong khối `tools`, model không đề xuất được.
         // Hai registry, hai cờ độc lập, ghép thành một danh sách đóng. Cờ nào tắt thì nhóm tool
@@ -597,7 +660,7 @@ export class ChatController {
         // Tập prefix `tools` khả dĩ vì thế vẫn hữu hạn và biết trước (ADR 0009): 6 preset nhân
         // với các tổ hợp bật/tắt của hai cờ. Thêm tool BA vào tập CỐ ĐỊNH thì được; chọn tool BA
         // theo ngữ cảnh câu hỏi thì không.
-        localTools: composeLocalToolRegistries([
+        composeLocalToolRegistries([
           commitmentToolsOn
             ? createCommitmentToolRegistry({
                 profileId: this.services.profileId,
@@ -629,8 +692,9 @@ export class ChatController {
                 logger: this.services.logger,
               })
             : null,
+          delegationTools,
         ]),
-      })
+      )
 
       // Nạp lịch sử SAU khi user message đã ghi, để lượt hiện tại nằm trong context.
       const history = this.services.conversations
@@ -707,36 +771,10 @@ export class ChatController {
         ...(commitmentContext.length > 0 ? { commitments: commitmentContext } : {}),
         ...(baKnowledge.length > 0 ? { baKnowledge } : {}),
         ...(params.documents.length > 0 ? { documents: params.documents } : {}),
-        ...(agent !== null
-          ? { agentInstructions: agent.instructions, toolCeiling: agent.toolCeiling }
-          : {}),
+        ...(agent !== null ? { agentInstructions, toolCeiling: agent.toolCeiling } : {}),
         signal: params.controller.signal,
         toolCalls: sink,
-        emit: (event) => {
-          switch (event.type) {
-            case 'text-delta':
-              text += event.delta
-              this.emit<ChatDeltaEvent>(NEXA_EVENTS.chatDelta, {
-                requestId,
-                conversationId,
-                messageId: assistantMessageId,
-                delta: event.delta,
-              })
-              break
-            case 'tool-status':
-              this.emit<ToolStatusEvent>(NEXA_EVENTS.toolStatus, {
-                requestId,
-                conversationId,
-                toolCallId: event.toolCallRecordId,
-                toolName: event.toolName,
-                phase: event.phase,
-                ...(event.detail !== undefined ? { detail: event.detail } : {}),
-              })
-              break
-            case 'context-truncated':
-              break
-          }
-        },
+        emit: emitRuntimeEvent,
       })
 
       this.services.conversations.finalizeMessage(
@@ -803,6 +841,79 @@ export class ChatController {
       }
       this.activeConversationId = null
     }
+  }
+
+  private createRuntime(
+    provider: LlmProvider,
+    requestConfirmation: (request: ConfirmationRequest) => Promise<ApprovalDecision>,
+    localTools: ReturnType<typeof composeLocalToolRegistries>,
+  ): AgentRuntime {
+    return new AgentRuntime({
+      llm: this.services.connections.buildLlmClient(
+        provider,
+        this.services.settings.get().llmTimeoutMs,
+      ),
+      // Router gộp Jira/Confluence, Redmine và XWiki (ADR 0010).
+      mcp: this.services.mcpRouter,
+      guard: this.services.guard,
+      tracker: this.services.tracker,
+      logger: this.services.logger,
+      settings: () => this.services.settings.get(),
+      actingAccount: () => this.services.connections.get('jira')?.username ?? 'unknown',
+      jiraBaseUrl: () => this.services.connections.get('jira')?.baseUrl ?? '',
+      confluenceBaseUrl: () => this.services.connections.get('confluence')?.baseUrl ?? '',
+      requestConfirmation,
+      localTools,
+    })
+  }
+
+  /**
+   * Một lượt con của agent được giao việc (openspec `add-agent-delegation`, D3–D5).
+   *
+   * Cùng model và cùng sink với lượt cha; trần chỉ đọc do `delegationCeiling` tính; không tool cục
+   * bộ (nên không giao việc tiếp được); history chỉ có `task`. Trần chỉ đọc đã chặn mọi tool ghi
+   * trước guard — `requestConfirmation` trả `cancelled` chỉ là lớp thứ hai, để không bao giờ có
+   * hộp xác nhận từ một agent người dùng không trực tiếp nói chuyện.
+   */
+  private async runDelegate(params: {
+    requestId: string
+    conversationId: string
+    modelId: string
+    modelProvider: LlmProvider
+    contextWindowTokens: number
+    delegate: Agent
+    task: string
+    ceiling: ToolPreset
+    sink: ToolCallSink
+    signal: AbortSignal
+    emit: (event: RuntimeEvent) => void
+  }): Promise<string> {
+    const runtime = this.createRuntime(
+      params.modelProvider,
+      () => Promise.resolve('cancelled'),
+      null,
+    )
+    this.log.info('agent-delegation', {
+      requestId: params.requestId,
+      delegateAgentId: params.delegate.id,
+      ceiling: params.ceiling,
+    })
+    const result = await runtime.runTurn({
+      requestId: params.requestId,
+      conversationId: params.conversationId,
+      modelId: params.modelId,
+      modelProvider: params.modelProvider,
+      contextWindowTokens: params.contextWindowTokens,
+      history: [{ role: 'user', content: params.task }],
+      ...(params.delegate.instructions.trim() !== ''
+        ? { agentInstructions: params.delegate.instructions }
+        : {}),
+      toolCeiling: params.ceiling,
+      signal: params.signal,
+      toolCalls: params.sink,
+      emit: params.emit,
+    })
+    return result.text
   }
 
   /**

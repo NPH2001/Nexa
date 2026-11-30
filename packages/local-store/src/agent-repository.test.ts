@@ -206,3 +206,66 @@ describe('AgentRepository', () => {
     expect(agents.get(kept.id)).not.toBeNull()
   })
 })
+
+describe('liên kết giao việc (migration v19, openspec add-agent-delegation)', () => {
+  it('create và update ghi danh sách agent được giao việc', () => {
+    const { ctx, agents } = setup()
+    const b = agents.create(input(ctx.profileId, { name: 'B' }))
+    const c = agents.create(input(ctx.profileId, { name: 'C' }))
+    const a = agents.create(input(ctx.profileId, { name: 'A', delegateIds: [b.id] }))
+    expect(a.delegateIds).toEqual([b.id])
+
+    expect(agents.update(a.id, { delegateIds: [c.id, b.id, c.id] }).delegateIds).toEqual([
+      c.id,
+      b.id,
+    ])
+    expect(agents.update(a.id, { name: 'A2' }).delegateIds).toEqual([c.id, b.id])
+    expect(agents.update(a.id, { delegateIds: [] }).delegateIds).toEqual([])
+  })
+
+  it('agent mới không có liên kết', () => {
+    const { ctx, agents } = setup()
+    expect(agents.create(input(ctx.profileId)).delegateIds).toEqual([])
+  })
+
+  it('từ chối tự liên kết và không đổi gì', () => {
+    const { ctx, agents } = setup()
+    const a = agents.create(input(ctx.profileId, { name: 'A' }))
+    expect(() => agents.update(a.id, { name: 'Đổi', delegateIds: [a.id] })).toThrow()
+    expect(agents.get(a.id)).toMatchObject({ name: 'A', delegateIds: [] })
+  })
+
+  it('từ chối liên kết agent của profile khác hoặc không tồn tại', () => {
+    const { ctx, agents } = setup()
+    const other = new ProfileRepository(ctx.store).ensure('other:account', 'Khác')
+    const foreign = agents.create(input(other.id, { name: 'Lạ' }))
+    expect(() => agents.create(input(ctx.profileId, { delegateIds: [foreign.id] }))).toThrow()
+    expect(() =>
+      agents.create(
+        input(ctx.profileId, { delegateIds: ['00000000-0000-4000-8000-000000000000'] }),
+      ),
+    ).toThrow()
+    // Transaction: agent không được tạo nửa vời.
+    expect(agents.list(ctx.profileId)).toHaveLength(0)
+  })
+
+  it('xoá agent được liên kết thì liên kết biến mất', () => {
+    const { ctx, agents } = setup()
+    const b = agents.create(input(ctx.profileId, { name: 'B' }))
+    const a = agents.create(input(ctx.profileId, { name: 'A', delegateIds: [b.id] }))
+    agents.delete(b.id)
+    expect(agents.get(a.id)?.delegateIds).toEqual([])
+  })
+
+  it('rollback về v18 bỏ bảng liên kết mà không mất agent', () => {
+    const { ctx, agents } = setup()
+    const b = agents.create(input(ctx.profileId, { name: 'B' }))
+    agents.create(input(ctx.profileId, { name: 'A', delegateIds: [b.id] }))
+    ctx.store.rollbackTo(18)
+    const tables = ctx.store.handle
+      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'agent_delegates'`)
+      .all()
+    expect(tables).toHaveLength(0)
+    expect(ctx.store.handle.prepare('SELECT COUNT(*) AS n FROM agents').get()?.['n']).toBe(2)
+  })
+})

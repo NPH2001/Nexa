@@ -54,6 +54,8 @@ export type AgentIcon = (typeof AGENT_ICONS)[number]
 
 export const AGENT_NAME_MAX = 60
 export const AGENT_INSTRUCTIONS_MAX = 4_000
+/** Số agent tối đa một agent được giao việc — đủ dùng, và giữ khối liệt kê trong prompt ngắn. */
+export const AGENT_DELEGATES_MAX = 10
 
 /**
  * Nhóm tool cục bộ agent được dùng. Công tắc này chỉ THU HẸP: registry chỉ được ghép khi cả
@@ -82,6 +84,11 @@ export interface Agent {
   /** `modelId` và `modelProvider` cùng có hoặc cùng vắng. */
   readonly modelId: string | null
   readonly modelProvider: ChatModelProvider | null
+  /**
+   * Agent mà agent này được giao việc (openspec `add-agent-delegation`). Một chiều, cùng profile,
+   * không chứa chính nó. Agent đã archive vẫn nằm trong danh sách nhưng bị bỏ qua lúc chạy.
+   */
+  readonly delegateIds: readonly string[]
   readonly archived: boolean
   readonly createdAt: string
   readonly updatedAt: string

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { IPC_CHANNEL_NAMES, type IpcChannelName } from './channels.js'
 import {
   ACTIVITY_ACTORS,
+  AGENT_DELEGATES_MAX,
   AGENT_ICONS,
   AGENT_INSTRUCTIONS_MAX,
   AGENT_NAME_MAX,
@@ -196,6 +197,7 @@ const agentFieldsSchema = {
   localGroups: z.object({ commitments: z.boolean(), baWorkbench: z.boolean() }),
   modelId: z.string().min(1).max(200).nullable(),
   modelProvider: chatModelProviderSchema.nullable(),
+  delegateIds: z.array(z.string().uuid()).max(AGENT_DELEGATES_MAX),
 }
 
 /** Model của agent: cùng có hoặc cùng vắng — một model id không có provider thì mơ hồ. */
@@ -217,6 +219,7 @@ export const agentCreateSchema = z
     localGroups: agentFieldsSchema.localGroups.default({ commitments: true, baWorkbench: true }),
     modelId: agentFieldsSchema.modelId.default(null),
     modelProvider: agentFieldsSchema.modelProvider.default(null),
+    delegateIds: agentFieldsSchema.delegateIds.default([]),
   })
   .strict()
   .refine(agentModelPairIsConsistent, {
@@ -233,6 +236,7 @@ export const agentUpdateSchema = z
     localGroups: agentFieldsSchema.localGroups.optional(),
     modelId: agentFieldsSchema.modelId.optional(),
     modelProvider: agentFieldsSchema.modelProvider.optional(),
+    delegateIds: agentFieldsSchema.delegateIds.optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 1, {

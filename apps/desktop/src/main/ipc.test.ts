@@ -88,6 +88,7 @@ function makeAgent(over: Record<string, unknown> = {}): Record<string, unknown> 
     localGroups: { commitments: true, baWorkbench: true },
     modelId: null,
     modelProvider: null,
+    delegateIds: [],
     archived: false,
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',

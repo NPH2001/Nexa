@@ -71,13 +71,7 @@ const M365_WORDS = [
 ] as const
 
 /** Từ chỉ RIÊNG ServiceDesk Plus. */
-const SDP_WORDS = [
-  'sdp',
-  'servicedesk',
-  'service desk',
-  'helpdesk',
-  'yeu cau ho tro',
-] as const
+const SDP_WORDS = ['sdp', 'servicedesk', 'service desk', 'helpdesk', 'yeu cau ho tro'] as const
 
 /**
  * Từ CHUNG cho hệ thống quản lý việc (Jira hoặc Redmine). `task`/`cong viec` nằm ở đây vì "tạo
@@ -282,4 +276,29 @@ export function clampPreset(selected: ToolPreset, ceiling: ToolPreset): ToolPres
   const allowed = new Set<string>(TOOL_PRESET_FLAGS[ceiling])
   const withinCeiling = TOOL_PRESET_FLAGS[selected].every((flag) => allowed.has(flag))
   return withinCeiling ? selected : ceiling
+}
+
+/**
+ * Trần tool của lượt giao việc (openspec `add-agent-delegation`, D3).
+ *
+ * Lượt con luôn CHỈ ĐỌC và không bao giờ rộng hơn agent cha hay agent con: đổi cả hai trần về bản
+ * chỉ đọc, rồi lấy bên hẹp hơn khi bên này nằm trọn trong bên kia. Hai trần khác hệ (không bên nào
+ * chứa bên nào) ⇒ `null`: không có preset đóng nào là phần giao, nên từ chối thay vì đoán.
+ */
+export function delegationCeiling(parent: ToolPreset, delegate: ToolPreset): ToolPreset | null {
+  const a = readOnlyPreset(parent)
+  const b = readOnlyPreset(delegate)
+  if (isSubsetPreset(b, a)) return b
+  if (isSubsetPreset(a, b)) return a
+  return null
+}
+
+function readOnlyPreset(preset: ToolPreset): ToolPreset {
+  if (preset === 'all') return 'all-read'
+  return preset.endsWith('-full') ? (preset.replace(/-full$/, '-read') as ToolPreset) : preset
+}
+
+function isSubsetPreset(inner: ToolPreset, outer: ToolPreset): boolean {
+  const allowed = new Set<string>(TOOL_PRESET_FLAGS[outer])
+  return TOOL_PRESET_FLAGS[inner].every((flag) => allowed.has(flag))
 }
