@@ -7,6 +7,7 @@ import type {
   BriefingSourceStateView,
   BriefingSourceName,
   BriefingSourceStatusName,
+  DailyBriefingView,
 } from '@nexa/shared-types/renderer'
 
 /** Tên nguồn trong câu thông báo — một chỗ duy nhất đặt tên. */
@@ -212,10 +213,12 @@ export function formatBriefingTimestamp(iso: string): string {
   return date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
 }
 
-export function briefingItemKicker(item: BriefingItemView): string {
-  if (item.source === 'redmine') return item.reference ?? 'Redmine'
-  if (item.source === 'sdp') return `SDP ${item.reference ?? ''}`.trim()
-  return 'Cam kết'
+/**
+ * Mã của mục ở hệ thống gốc (`#501`), hoặc `null` với cam kết. Tên hệ thống đã nằm ở tiêu đề khu,
+ * nên dòng này chỉ còn mã để người dùng đối chiếu.
+ */
+export function briefingItemReference(item: BriefingItemView): string | null {
+  return item.source === 'commitment' ? null : item.reference
 }
 
 /** Nhãn nút mở mục ở hệ thống gốc. */
@@ -257,4 +260,140 @@ export function attentionTruncatedNote(source: BriefingSourceStateView | undefin
   if (source === undefined || source.truncatedCount <= 0) return null
   const what = source.source === 'mail' ? 'mail' : 'cuộc chat'
   return `Còn ${String(source.truncatedCount)} ${what} nữa.`
+}
+
+// ── Bản tin chia theo hệ thống ───────────────────────────────────────────
+
+/**
+ * Hệ thống hiển thị trên Hôm nay. Lịch, mail và Teams gộp thành Microsoft 365 vì cùng một kết nối;
+ * ba nguồn việc còn lại mỗi nguồn một khu. Thứ tự là thứ tự hiển thị: lịch họp hôm nay đứng trước
+ * vì nó gắn với giờ cụ thể, rồi tới việc.
+ */
+export type BriefingSystem = 'm365' | 'commitment' | 'redmine' | 'sdp'
+export const BRIEFING_SYSTEMS: readonly BriefingSystem[] = ['m365', 'commitment', 'redmine', 'sdp']
+
+export const BRIEFING_SYSTEM_LABELS: Readonly<
+  Record<BriefingSystem, { readonly name: string; readonly description: string }>
+> = {
+  m365: { name: 'Microsoft 365', description: 'Lịch họp, mail và chat Teams hôm nay' },
+  commitment: { name: 'Cam kết trong Nexa', description: 'Việc bạn đã nhận sẽ làm' },
+  redmine: { name: 'Redmine', description: 'Issue đang được giao cho bạn' },
+  sdp: { name: 'ServiceDesk Plus', description: 'Yêu cầu hỗ trợ được giao cho bạn' },
+}
+
+/**
+ * - `ok`: có dữ liệu. `empty`: chạy bình thường nhưng không có gì.
+ * - `problem`: có nguồn hỏng hoặc bị chặn — KHÔNG được đọc thành "không có việc".
+ * - `not_configured`: người dùng chưa kết nối; không có khu riêng, chỉ có ô tổng quan mời thiết lập.
+ */
+export type BriefingSystemState = 'ok' | 'empty' | 'problem' | 'not_configured'
+
+export interface BriefingSystemGroup {
+  readonly group: BriefingGroupName
+  readonly items: readonly BriefingItemView[]
+}
+
+export interface BriefingSystemView {
+  readonly system: BriefingSystem
+  readonly state: BriefingSystemState
+  /** Dòng báo nguồn hỏng của riêng hệ thống này. */
+  readonly problems: readonly BriefingSourceNoticeRow[]
+  /** Việc của hệ thống, giữ nguyên nhóm và thứ tự main đã chốt. Rỗng với Microsoft 365. */
+  readonly groups: readonly BriefingSystemGroup[]
+  readonly itemCount: number
+  readonly overdueCount: number
+  /** Chỉ Microsoft 365. */
+  readonly agendaCount: number
+  readonly attentionCount: number
+}
+
+const SYSTEM_SOURCES: Readonly<Record<BriefingSystem, readonly BriefingSourceName[]>> = {
+  m365: M365_SOURCES,
+  commitment: ['commitment'],
+  redmine: ['redmine'],
+  sdp: ['sdp'],
+}
+
+function systemOfNotice(row: BriefingSourceNoticeRow): BriefingSystem {
+  if (row.source === 'm365' || M365_SOURCES.includes(row.source)) return 'm365'
+  return row.source as BriefingSystem
+}
+
+/**
+ * Tách bản tin thành từng hệ thống. Hàm thuần: không đổi mục nào thuộc nhóm nào hay thứ tự của
+ * chúng — chỉ lọc theo nguồn, nên mỗi mục vẫn xuất hiện đúng một lần.
+ */
+export function briefingSystems(briefing: DailyBriefingView): BriefingSystemView[] {
+  const problems = partitionBriefingNotices(briefingSourceNotices(briefing.sources)).problems
+  return BRIEFING_SYSTEMS.map((system) => {
+    const sources = briefing.sources.filter((s) => SYSTEM_SOURCES[system].includes(s.source))
+    const groups =
+      system === 'm365'
+        ? []
+        : briefing.groups
+            .map((g) => ({ group: g.group, items: g.items.filter((i) => i.source === system) }))
+            .filter((g) => g.items.length > 0)
+    const itemCount = groups.reduce((sum, g) => sum + g.items.length, 0)
+    const agendaCount = system === 'm365' ? briefing.agenda.length : 0
+    const attentionCount = system === 'm365' ? briefing.attention.length : 0
+    const own = problems.filter((row) => systemOfNotice(row) === system)
+
+    const state: BriefingSystemState =
+      sources.length > 0 && sources.every((s) => s.status === 'not_configured')
+        ? 'not_configured'
+        : own.length > 0
+          ? 'problem'
+          : itemCount + agendaCount + attentionCount === 0
+            ? 'empty'
+            : 'ok'
+
+    return {
+      system,
+      state,
+      problems: own,
+      groups,
+      itemCount,
+      overdueCount: groups.find((g) => g.group === 'overdue')?.items.length ?? 0,
+      agendaCount,
+      attentionCount,
+    }
+  })
+}
+
+/** Dòng số liệu chính trên ô tổng quan: "3 việc", "2 cuộc họp · 4 cần chú ý". */
+export function briefingSystemHeadline(view: BriefingSystemView): string {
+  if (view.state === 'not_configured') return 'Chưa kết nối'
+  if (view.system === 'm365') {
+    return `${String(view.agendaCount)} cuộc họp · ${String(view.attentionCount)} cần chú ý`
+  }
+  return `${String(view.itemCount)} việc`
+}
+
+/** Dòng trạng thái dưới số liệu. Lỗi luôn được nói ra, không im lặng thành "không có việc". */
+export function briefingSystemStatus(view: BriefingSystemView): {
+  readonly tone: 'danger' | 'warning' | 'muted' | 'success'
+  readonly text: string
+} {
+  if (view.state === 'not_configured') return { tone: 'muted', text: 'Bấm để thiết lập' }
+  if (view.state === 'problem') {
+    const blocked = view.problems.every((row) => row.status === 'disabled_by_policy')
+    return { tone: 'warning', text: blocked ? 'Tắt theo chính sách' : 'Đang thiếu dữ liệu' }
+  }
+  if (view.overdueCount > 0) {
+    return { tone: 'danger', text: `${String(view.overdueCount)} quá hạn` }
+  }
+  if (view.state === 'empty') {
+    return { tone: 'muted', text: view.system === 'm365' ? 'Không có gì hôm nay' : 'Không có việc' }
+  }
+  return { tone: 'success', text: 'Đã cập nhật' }
+}
+
+/** Phần việc vượt trần, theo nhóm. Main không ghi phần bị cắt thuộc hệ thống nào, nên nói theo nhóm. */
+export function briefingTruncationNotes(briefing: DailyBriefingView): string[] {
+  return briefing.groups
+    .filter((g) => g.truncatedCount > 0)
+    .map(
+      (g) =>
+        `Còn ${String(g.truncatedCount)} việc “${BRIEFING_GROUP_LABELS[g.group]}” nữa chưa hiển thị.`,
+    )
 }

@@ -1168,8 +1168,13 @@ test.describe('E2E — bản tin công việc cá nhân (openspec add-daily-brie
       await h.page.getByRole('button', { name: 'Hôm nay' }).click()
       const briefing = h.page.getByRole('region', { name: 'Việc cần làm' })
 
-      // Nguồn cục bộ chạy được dù chưa cấu hình Redmine.
-      const overdue = briefing.getByRole('list', { name: 'Quá hạn' })
+      // Nguồn cục bộ chạy được dù chưa cấu hình Redmine. Mỗi hệ thống một khu riêng.
+      const overdue = briefing
+        .getByRole('region', { name: 'Cam kết trong Nexa' })
+        .getByRole('list', { name: 'Quá hạn' })
+      // Hệ thống chưa kết nối không có khu, chỉ có ô tổng quan.
+      await expect(briefing.getByRole('region', { name: 'Redmine' })).toHaveCount(0)
+      await expect(briefing.getByRole('button', { name: /^Redmine: Chưa kết nối/ })).toBeVisible()
       await expect(overdue.getByText('Gửi báo cáo vận hành tháng 8')).toBeVisible()
       await expect(overdue.getByText('Quá hạn 1 ngày')).toBeVisible()
 
@@ -1202,22 +1207,28 @@ test.describe('E2E — bản tin công việc cá nhân (openspec add-daily-brie
       await h.page.getByRole('button', { name: 'Quay lại hội thoại' }).click()
       await h.page.getByRole('button', { name: 'Hôm nay' }).click()
 
-      await expect(overdue.getByText('Rà soát log pilot tuần này')).toBeVisible({ timeout: 25_000 })
+      const redmine = briefing.getByRole('region', { name: 'Redmine' })
+      const redmineOverdue = redmine.getByRole('list', { name: 'Quá hạn' })
+      await expect(redmineOverdue.getByText('Rà soát log pilot tuần này')).toBeVisible({
+        timeout: 25_000,
+      })
       await expect(
-        briefing
+        redmine
           .getByRole('list', { name: 'Đến hạn hôm nay' })
           .getByText('Chuẩn bị số liệu cho báo cáo vận hành'),
       ).toBeVisible()
       await expect(
-        briefing.getByRole('list', { name: 'Đang làm' }).getByText('Dọn backlog kỹ thuật'),
+        redmine.getByRole('list', { name: 'Đang làm' }).getByText('Dọn backlog kỹ thuật'),
       ).toBeVisible()
+      // Việc Redmine không lẫn vào khu cam kết.
+      await expect(overdue.getByText('Rà soát log pilot tuần này')).toHaveCount(0)
       // Cam kết cục bộ vẫn còn nguyên bên cạnh việc Redmine.
       await expect(overdue.getByText('Gửi báo cáo vận hành tháng 8')).toBeVisible()
       await expect(briefing.getByText(/Chưa kết nối Redmine/)).toHaveCount(0)
 
       // Mã `#id` và liên kết dựng từ URL Redmine đã cấu hình, không phải URL gateway.
-      await expect(overdue.getByText('#501')).toBeVisible()
-      await expect(overdue.getByRole('link', { name: 'Mở trên Redmine' })).toHaveAttribute(
+      await expect(redmineOverdue.getByText('#501')).toBeVisible()
+      await expect(redmineOverdue.getByRole('link', { name: 'Mở trên Redmine' })).toHaveAttribute(
         'href',
         `${MOCK_REDMINE_URL}/issues/501`,
       )

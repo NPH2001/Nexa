@@ -4,6 +4,7 @@ import type {
   BriefingReasonView,
   BriefingSourceStateView,
   BriefingSourceStatusName,
+  DailyBriefingView,
 } from '@nexa/shared-types/renderer'
 import {
   BRIEFING_GROUP_LABELS,
@@ -11,7 +12,12 @@ import {
   briefingScopeNote,
   briefingSourceNotices,
   formatAgendaTime,
-  briefingItemKicker,
+  briefingItemReference,
+  briefingSystemHeadline,
+  briefingSystemStatus,
+  briefingSystems,
+  briefingTruncationNotes,
+  type BriefingSystemView,
   describeBriefingReason,
   describeBriefingSource,
   formatBriefingDueDate,
@@ -116,10 +122,10 @@ const item = (over: Partial<BriefingItemView> = {}): BriefingItemView => ({
   ...over,
 })
 
-describe('briefingItemKicker', () => {
-  it('hiện mã issue với việc Redmine và nhãn cam kết với việc trong Nexa', () => {
-    expect(briefingItemKicker(item({}))).toBe('#1')
-    expect(briefingItemKicker(item({ source: 'commitment', reference: null }))).toBe('Cam kết')
+describe('briefingItemReference', () => {
+  it('hiện mã ở hệ thống gốc, cam kết thì không có mã', () => {
+    expect(briefingItemReference(item({}))).toBe('#1')
+    expect(briefingItemReference(item({ source: 'commitment', reference: 'x' }))).toBeNull()
   })
 })
 
@@ -198,9 +204,9 @@ describe('nguồn mới của bản tin (connect-microsoft-365-and-sdp)', () => 
     expect(attentionTruncatedNote(state('teams', 'ok', 0))).toBeNull()
   })
 
-  it('kicker của ticket SDP', () => {
-    expect(briefingItemKicker({ source: 'sdp', reference: '#12' } as BriefingItemView)).toBe(
-      'SDP #12',
+  it('mã của ticket SDP', () => {
+    expect(briefingItemReference({ source: 'sdp', reference: '#12' } as BriefingItemView)).toBe(
+      '#12',
     )
   })
 })
@@ -301,5 +307,129 @@ describe('partitionBriefingNotices + unconfiguredSummary (polish-ui-and-today-fo
       'Chưa kết nối ServiceDesk Plus nên bản tin chưa có việc từ nguồn này.',
     )
     expect(unconfiguredSummary([])).toBeNull()
+  })
+})
+
+describe('briefingSystems: chia bản tin theo hệ thống', () => {
+  const st = (
+    src: BriefingSourceStateView['source'],
+    status: BriefingSourceStatusName,
+  ): BriefingSourceStateView => ({
+    source: src,
+    status,
+    fetchedAt: null,
+    itemCount: 0,
+    truncatedCount: 0,
+  })
+  const briefing = (over: Partial<DailyBriefingView> = {}): DailyBriefingView => ({
+    enabled: true,
+    generatedAt: '2026-08-30T00:00:00.000Z',
+    localDate: '2026-08-30',
+    groups: [
+      {
+        group: 'overdue',
+        items: [
+          item({ id: 'c1', source: 'commitment', group: 'overdue' }),
+          item({ id: 'r1', group: 'overdue' }),
+        ],
+        truncatedCount: 0,
+      },
+      { group: 'due_today', items: [], truncatedCount: 0 },
+      { group: 'due_this_week', items: [], truncatedCount: 2 },
+      { group: 'in_progress', items: [item({ id: 'r2' })], truncatedCount: 0 },
+    ],
+    totalItems: 3,
+    truncatedTotal: 2,
+    sources: [
+      st('commitment', 'ok'),
+      st('redmine', 'ok'),
+      st('sdp', 'not_configured'),
+      st('calendar', 'not_configured'),
+      st('mail', 'not_configured'),
+      st('teams', 'not_configured'),
+    ],
+    summary: { status: 'disabled', text: null },
+    agenda: [],
+    attention: [],
+    ...over,
+  })
+  const bySystem = (b: DailyBriefingView) =>
+    Object.fromEntries(briefingSystems(b).map((v) => [v.system, v]))
+
+  it('mỗi mục nằm đúng một hệ thống, giữ nhóm và thứ tự', () => {
+    const s = bySystem(briefing())
+    expect(s['commitment']?.groups.map((g) => g.items.map((i) => i.id))).toEqual([['c1']])
+    expect(s['redmine']?.groups.map((g) => [g.group, g.items.map((i) => i.id)])).toEqual([
+      ['overdue', ['r1']],
+      ['in_progress', ['r2']],
+    ])
+    expect(s['redmine']).toMatchObject({ itemCount: 2, overdueCount: 1, state: 'ok' })
+  })
+
+  it('thứ tự hệ thống cố định: Microsoft 365, cam kết, Redmine, ServiceDesk Plus', () => {
+    expect(briefingSystems(briefing()).map((v) => v.system)).toEqual([
+      'm365',
+      'commitment',
+      'redmine',
+      'sdp',
+    ])
+  })
+
+  it('chưa kết nối và hỏng là hai trạng thái khác nhau, không cái nào thành "không có việc"', () => {
+    const s = bySystem(
+      briefing({ sources: [st('commitment', 'ok'), st('redmine', 'unavailable')] }),
+    )
+    expect(s['redmine']?.state).toBe('problem')
+    expect(briefingSystemStatus(s['redmine'] as BriefingSystemView).text).toBe('Đang thiếu dữ liệu')
+    expect(bySystem(briefing())['sdp']?.state).toBe('not_configured')
+    expect(briefingSystemHeadline(bySystem(briefing())['sdp'] as BriefingSystemView)).toBe(
+      'Chưa kết nối',
+    )
+  })
+
+  it('Microsoft 365 gộp ba nguồn; lỗi của một nguồn vẫn là lỗi của khu', () => {
+    const s = bySystem(
+      briefing({
+        sources: [st('calendar', 'ok'), st('mail', 'unauthenticated'), st('teams', 'ok')],
+      }),
+    )
+    expect(s['m365']?.state).toBe('problem')
+    expect(s['m365']?.problems.map((p) => p.source)).toEqual(['mail'])
+  })
+
+  it('Microsoft 365 có lịch họp ⇒ headline đếm cuộc họp và mục cần chú ý', () => {
+    const s = bySystem(
+      briefing({
+        sources: [st('calendar', 'ok'), st('mail', 'empty'), st('teams', 'empty')],
+        agenda: [
+          {
+            id: 'e1',
+            subject: 'Họp',
+            start: null,
+            end: null,
+            allDay: true,
+            location: null,
+            online: false,
+          },
+        ] as DailyBriefingView['agenda'],
+      }),
+    )
+    expect(briefingSystemHeadline(s['m365'] as BriefingSystemView)).toBe('1 cuộc họp · 0 cần chú ý')
+  })
+
+  it('trạng thái: quá hạn nói số, hết việc nói "Không có việc"', () => {
+    const s = bySystem(briefing())
+    expect(briefingSystemStatus(s['redmine'] as BriefingSystemView)).toEqual({
+      tone: 'danger',
+      text: '1 quá hạn',
+    })
+    const empty = bySystem(briefing({ groups: [] }))
+    expect(briefingSystemStatus(empty['redmine'] as BriefingSystemView).text).toBe('Không có việc')
+  })
+
+  it('phần bị cắt được nói theo nhóm', () => {
+    expect(briefingTruncationNotes(briefing())).toEqual([
+      'Còn 2 việc “Trong 7 ngày tới” nữa chưa hiển thị.',
+    ])
   })
 })

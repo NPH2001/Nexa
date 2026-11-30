@@ -27,8 +27,29 @@ export type UiIconName =
   | 'compass'
   | 'tool'
   | 'bulb'
+  | 'calendar'
+  | 'ticket'
+  | 'layers'
 
 const paths: Record<UiIconName, React.ReactNode> = {
+  calendar: (
+    <>
+      <rect x="3.5" y="5" width="17" height="15" rx="2.5" />
+      <path d="M3.5 10h17M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2" />
+    </>
+  ),
+  ticket: (
+    <>
+      <path d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5Z" />
+      <path d="M14 5v2m0 3v4m0 3v2" />
+    </>
+  ),
+  layers: (
+    <>
+      <path d="m12 3 9 5-9 5-9-5Z" />
+      <path d="m3 12.5 9 5 9-5M3 16.5l9 5 9-5" />
+    </>
+  ),
   agent: (
     <>
       <rect x="5" y="8" width="14" height="11" rx="2.5" />
